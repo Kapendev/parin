@@ -192,6 +192,7 @@ Open a PR and add the file there.
 
 ### Is there a list of games made with Parin?
 
+- [OPERATION SPACE WORLD CLEANER 2020](https://kapendev.itch.io/operation-space-world-cleaner-2020)
 - [Knightfall](https://gini-games.itch.io/knightfall)
 - [K, Merge With Me](https://kapendev.itch.io/k-merge-with-me)
 - [Twenty Seconds, Twenty Steps](https://kapendev.itch.io/twenty-seconds-twenty-steps)
