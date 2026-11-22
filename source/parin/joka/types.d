@@ -965,8 +965,8 @@ unittest {
     assert(toUnion!Number("float").as!float.isNan == true);
     assert(toUnion!Number("double").as!double.isNan == true);
 
-    assert(isInAliasArgs!(int, AliasArgs!(float)) == false);
-    assert(isInAliasArgs!(int, AliasArgs!(float, int)) == true);
+    static assert(isInAliasArgs!(int, AliasArgs!(float)) == false);
+    static assert(isInAliasArgs!(int, AliasArgs!(float, int)) == true);
 
     int[3] a = [2, 4, 6];
     auto b = castToArray!long(a);
