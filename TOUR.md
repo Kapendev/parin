@@ -592,25 +592,11 @@ void setIsLoggingMemoryTrackingInfo(bool value);
 Example output:
 
 ```
-Memory Leaks: 4 (total 699 bytes, 5 ignored)
-  1 leak, 20 bytes, source/app.d:24
-  1 leak, 53 bytes, source/app.d:31
-  2 leak, 32 bytes, source/app.d:123
-```
-
-Allocations can also be grouped to make it easier to understand what each allocation is used for with `ScopedAllocationGroup` like this:
-
-```d
-// This can also be done with the `beginAllocationGroup` and `endAllocationGroup` functions.
-with (ScopedAllocationGroup("World")) {
-    allocateMonsters();
-    allocateActors();
-    with (ScopedAllocationGroup("Contents")) {
-        allocateItems();
-        allocateEvents();
-    }
-}
-allocateText(); // Not part of any group.
+Leak Count: 4 (ignored 5) (total 699 bytes)
+  source/app.d:24: leaks 20 bytes
+  source/app.d:31: leaks 53 bytes
+  source/app.d:123: leaks 16 bytes
+  source/app.d:123: leaks 24 bytes
 ```
 
 You can check whether memory tracking is active with `static if (isTrackingMemory)`, and if it is, you can inspect the current tracking state via `_memoryTrackingState`.

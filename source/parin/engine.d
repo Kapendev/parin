@@ -1764,7 +1764,7 @@ bool isDown(char key) {
 
 /// Returns true if one of the specified characters is currently pressed.
 bool isDown(IStr keys) {
-    foreach (key; keys) if (Keyboard.isDown) return true;
+    foreach (key; keys) if (key.isDown) return true;
     return false;
 }
 
@@ -1797,7 +1797,7 @@ bool isPressed(char key) {
 
 /// Returns true if one of the specified characters was pressed this frame.
 bool isPressed(IStr keys) {
-    foreach (key; keys) if (Keyboard.isPressed) return true;
+    foreach (key; keys) if (key.isPressed) return true;
     return false;
 }
 
@@ -1830,7 +1830,7 @@ bool isReleased(char key) {
 
 /// Returns true if one of the specified characters was released this frame.
 bool isReleased(IStr keys) {
-    foreach (key; keys) if (Keyboard.isReleased) return true;
+    foreach (key; keys) if (key.isReleased) return true;
     return false;
 }
 
