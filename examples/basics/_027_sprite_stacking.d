@@ -18,8 +18,8 @@ void ready() {
 }
 
 bool update(float dt) {
-    if (Key.esc.isPressed) layerLighting.isActive = !layerLighting.isActive;
-    if (Key.space.isPressed || stacks.length == 0) {
+    if (Keyboard.esc.isPressed) layerLighting.isActive = !layerLighting.isActive;
+    if (Keyboard.space.isPressed || stacks.length == 0) {
         // The `SpriteStackDrawMode` controls how a sprite stack is drawn.
         // This depends on the program that was used to create the stack.
         // For example, Magica Voxel stacks follow a diffrent layout than Goxel stacks.
