@@ -7,10 +7,8 @@ It's easy to set up, hackable, and comes with the essentials built in.
 
 ## Why Parin
 
-It's has a cute API.
-If you like Processing or RPGMaker vibes, then Parin is for you.
-The engine in general sits somewhere between a library like [raylib](https://www.raylib.com/) and an engine like [Godot](https://godotengine.org/).
-
+It has a cute API.
+If you like [Processing](https://processing.org/) or [RPGMaker](https://www.rpgmakerweb.com/) vibes, then Parin is for you.
 Its main ideas are:
 
 - **Code-driven design**: No engine-mandated architecture, so gameplay code can be structured however fits the game.
@@ -42,8 +40,6 @@ Major features:
 - Efficient tile map structures
 - Simple UI library (WIP)
 - Includes extras like Box2D, Steamworks, ENet, and microui
-- Support for Web, Windows, Linux, and macOS
-- Documentation and examples
 
 ## Quick Start
 
@@ -66,24 +62,25 @@ dub init -t parin -- entity
 
 ### Install Without DUB
 
-Create a new folder and run the following to...
+The [scripts](scripts/) folder contains several scripts for using Parin without DUB.
+Create a new folder and run the following to set up a new project.
 
-1. Prepare the folder:
+Prepare the folder:
 
-    ```sh
-    git clone --depth 1 https://github.com/Kapendev/parin parin_package
-    ./parin_package/scripts/prepare
-    # Or: .\parin_package\scripts\prepare.bat
-    ```
+```sh
+git clone --depth 1 https://github.com/Kapendev/parin parin_package
+./parin_package/scripts/prepare
+# Or: .\parin_package\scripts\prepare.bat
+```
 
-2. Run the project:
+Run the project:
 
-    ```sh
-    ./parin_package/scripts/run
-    # Or: .\parin_package\scripts\run.bat
-    # Or: ./parin_package/scripts/run ldc2 macos
-    # Or: ./parin_package/scripts/run opend
-    ```
+```sh
+./parin_package/scripts/run
+# Or: .\parin_package\scripts\run.bat
+# Or: ./parin_package/scripts/run ldc2 macos
+# Or: ./parin_package/scripts/run opend
+```
 
 ### Required Libraries on Linux
 
@@ -139,23 +136,16 @@ Videos:
 ## Web Builds
 
 Parin includes a build script for the web in the [packages](packages/) folder.
-Building for the web requires:
+Building for the web **requires** three tools:
 
 - [LDC](https://github.com/ldc-developers/ldc/releases): Add to path
-- [Emscripten](https://emscripten.org/): Add to path
 - [ldc*-addon-emscripten.tar.xz](https://github.com/ldc-developers/ldc/releases): Unpack into the LDC folder
+- [Emscripten](https://emscripten.org/): Add to path
 
 Running the script with DUB:
 
 ```sh
 dub run parin:web
-```
-
-Without DUB:
-
-```sh
-./parin_package/scripts/web
-# Or: .\parin_package\scripts\web.bat
 ```
 
 API:
@@ -219,6 +209,7 @@ No. The following projects might be useful:
 - [wren-port](https://github.com/AuburnSounds/wren-port): A port of the Wren programming language to D.
 - [arsd.script](https://arsd-official.dpldocs.info/arsd.script.html): The language is based on a hybrid of D and Javascript.
 - [bindbc-lua](https://github.com/BindBC/bindbc-lua): Static & dynamic D bindings to the C API of Lua.
+- [rin](packages/rin): Parin's dialogue script language.
 
 ### Any other libraries that I can use?
 
