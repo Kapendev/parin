@@ -1135,63 +1135,7 @@ void _updateEngineWasdBuffer() {
     _engineState.wasdReleasedBuffer = Vec2(moveRight.isReleased - moveLeft.isReleased, moveDown.isReleased - moveUp.isReleased);
 }
 
-// TODO: Replace that with something in Joka. I was too lazy to write it myself.
-@trusted
-int _TEMP_REPLACE_ME_GetCodepointNext(const(char)* text, int* codepointSize) {
-    const(char)* ptr = text;
-    int codepoint = 0x3f;       // Codepoint (defaults to '?')
-    *codepointSize = 1;
 
-    // Get current codepoint and bytes processed
-    if (0xf0 == (0xf8 & ptr[0]))
-    {
-        // 4 byte UTF-8 codepoint
-        if (((ptr[1] & 0xC0) ^ 0x80) || ((ptr[2] & 0xC0) ^ 0x80) || ((ptr[3] & 0xC0) ^ 0x80)) { return codepoint; } // 10xxxxxx checks
-        codepoint = ((0x07 & ptr[0]) << 18) | ((0x3f & ptr[1]) << 12) | ((0x3f & ptr[2]) << 6) | (0x3f & ptr[3]);
-        *codepointSize = 4;
-    }
-    else if (0xe0 == (0xf0 & ptr[0]))
-    {
-        // 3 byte UTF-8 codepoint */
-        if (((ptr[1] & 0xC0) ^ 0x80) || ((ptr[2] & 0xC0) ^ 0x80)) { return codepoint; } // 10xxxxxx checks
-        codepoint = ((0x0f & ptr[0]) << 12) | ((0x3f & ptr[1]) << 6) | (0x3f & ptr[2]);
-        *codepointSize = 3;
-    }
-    else if (0xc0 == (0xe0 & ptr[0]))
-    {
-        // 2 byte UTF-8 codepoint
-        if ((ptr[1] & 0xC0) ^ 0x80) { return codepoint; } // 10xxxxxx checks
-        codepoint = ((0x1f & ptr[0]) << 6) | (0x3f & ptr[1]);
-        *codepointSize = 2;
-    }
-    else if (0x00 == (0x80 & ptr[0]))
-    {
-        // 1 byte UTF-8 codepoint
-        codepoint = ptr[0];
-        *codepointSize = 1;
-    }
-
-    return codepoint;
-}
-
-// TODO: Replace that with something in Joka. I was too lazy to write it myself.
-@trusted
-int _TEMP_REPLACE_ME_GetCodepointPrevious(const(char)* text, int* codepointSize) {
-    const(char)* ptr = text;
-    int codepoint = 0x3f;       // Codepoint (defaults to '?')
-    int cpSize = 0;
-    *codepointSize = 0;
-
-    // Move to previous codepoint
-    do ptr--;
-    while (((0x80 & ptr[0]) != 0) && ((0xc0 & ptr[0]) ==  0x80));
-
-    codepoint = _TEMP_REPLACE_ME_GetCodepointNext(ptr, &cpSize);
-
-    if (codepoint != 0) *codepointSize = cpSize;
-
-    return codepoint;
-}
 
 /// Returns the current path used as the assets folder.
 IStr assetsPath() {
@@ -1571,10 +1515,9 @@ Vec2 measureTextSize(FontId font, IStr text, DrawOptions options = DrawOptions()
     auto textCodepointIndex = 0;
     while (textCodepointIndex < text.length) {
         lineCodepointCount += 1;
-        auto codepointByteCount = 0;
-        auto codepoint = _TEMP_REPLACE_ME_GetCodepointNext(&text[textCodepointIndex], &codepointByteCount);
-        auto glyphInfo = font.glyphInfo(codepoint);
-        if (codepoint != '\n') {
+        auto codepoint = decodeCodepoint(text, textCodepointIndex);
+        auto glyphInfo = font.glyphInfo(codepoint.value);
+        if (codepoint.value != '\n') {
             if (glyphInfo.advanceX) {
                 textWidth += glyphInfo.advanceX + font.runeSpacing;
             } else {
@@ -1587,7 +1530,7 @@ Vec2 measureTextSize(FontId font, IStr text, DrawOptions options = DrawOptions()
             textHeight += font.lineSpacing;
         }
         if (lineMaxCodepointCount < lineCodepointCount) lineMaxCodepointCount = lineCodepointCount;
-        textCodepointIndex += codepointByteCount;
+        textCodepointIndex += codepoint.size;
     }
     if (textMaxWidth < textWidth) textMaxWidth = textWidth;
     if (textMaxWidth < extra.alignmentWidth) textMaxWidth = extra.alignmentWidth;
@@ -2265,16 +2208,15 @@ Vec2 drawText(FontId font, IStr text, Vec2 position, DrawOptions options = DrawO
         auto textCodepointIndex = 0;
         while (textCodepointIndex < text.length) {
             textCodepointCount += 1;
-            auto codepointSize = 0;
-            auto codepoint = _TEMP_REPLACE_ME_GetCodepointNext(&text[textCodepointIndex], &codepointSize);
-            if (codepoint == '\n' || textCodepointIndex == text.length - codepointSize) {
-                linesBuffer.append(text[lineCodepointIndex .. textCodepointIndex + (codepoint != '\n')]);
+            auto codepoint = decodeCodepoint(text, textCodepointIndex);
+            if (codepoint.value == '\n' || textCodepointIndex == text.length - codepoint.size) {
+                linesBuffer.append(text[lineCodepointIndex .. textCodepointIndex + (codepoint.value != '\n')]);
                 linesWidthBuffer.push(cast(ushort) (measureTextSize(font, linesBuffer[$ - 1]).x));
                 if (textMaxLineWidth < linesWidthBuffer[$ - 1]) textMaxLineWidth = linesWidthBuffer[$ - 1];
-                if (codepoint == '\n') textHeight += font.lineSpacing;
+                if (codepoint.value == '\n') textHeight += font.lineSpacing;
                 lineCodepointIndex = cast(ushort) (textCodepointIndex + 1);
             }
-            textCodepointIndex += codepointSize;
+            textCodepointIndex += codepoint.size;
         }
         if (textMaxLineWidth < extra.alignmentWidth) textMaxLineWidth = extra.alignmentWidth;
     }
@@ -2318,9 +2260,8 @@ Vec2 drawText(FontId font, IStr text, Vec2 position, DrawOptions options = DrawO
             lineCodepointIndex = cast(int) line.length;
             while (lineCodepointIndex > 0) {
                 if (drawCodepointCounter >= drawMaxCodepointCount) break;
-                auto codepointSize = 0;
-                auto codepoint = _TEMP_REPLACE_ME_GetCodepointPrevious(&line.ptr[lineCodepointIndex], &codepointSize);
-                auto glyphInfo = font.glyphInfo(codepoint);
+                auto codepoint = decodeCodepointBefore(line, lineCodepointIndex);
+                auto glyphInfo = font.glyphInfo(codepoint.value);
                 if (lineCodepointIndex == line.length) {
                     if (glyphInfo.advanceX) {
                         textOffsetX -= glyphInfo.advanceX + font.runeSpacing;
@@ -2328,30 +2269,29 @@ Vec2 drawText(FontId font, IStr text, Vec2 position, DrawOptions options = DrawO
                         textOffsetX -= glyphInfo.rect.w + font.runeSpacing;
                     }
                 } else {
-                    auto temp = 0;
-                    auto nextRightToLeftGlyphInfo = font.glyphInfo(_TEMP_REPLACE_ME_GetCodepointPrevious(&line[lineCodepointIndex], &temp));
+                    auto nextCodepoint = decodeCodepointBefore(line, lineCodepointIndex);
+                    auto nextRightToLeftGlyphInfo = font.glyphInfo(nextCodepoint.value);
                     if (nextRightToLeftGlyphInfo.advanceX) {
                         textOffsetX -= nextRightToLeftGlyphInfo.advanceX + font.runeSpacing;
                     } else {
                         textOffsetX -= nextRightToLeftGlyphInfo.rect.w + font.runeSpacing;
                     }
                 }
-                if (codepoint != ' ' && codepoint != '\t') {
-                    bk.drawRune(font.data, codepoint, Vec2(textOffsetX, textOffsetY), options.color);
+                if (codepoint.value != ' ' && codepoint.value != '\t') {
+                    bk.drawRune(font.data, codepoint.value, Vec2(textOffsetX, textOffsetY), options.color);
                 }
                 drawCodepointCounter += 1;
-                lineCodepointIndex -= codepointSize;
+                lineCodepointIndex -= codepoint.size;
             }
             drawCodepointCounter += 1;
             textOffsetY += font.lineSpacing;
         } else {
             while (lineCodepointIndex < line.length) {
                 if (drawCodepointCounter >= drawMaxCodepointCount) break;
-                auto codepointSize = 0;
-                auto codepoint = _TEMP_REPLACE_ME_GetCodepointNext(&line[lineCodepointIndex], &codepointSize);
-                auto glyphInfo = font.glyphInfo(codepoint);
-                if (codepoint != ' ' && codepoint != '\t') {
-                    bk.drawRune(font.data, codepoint, Vec2(textOffsetX, textOffsetY), options.color);
+                auto codepoint = decodeCodepoint(line, lineCodepointIndex);
+                auto glyphInfo = font.glyphInfo(codepoint.value);
+                if (codepoint.value != ' ' && codepoint.value != '\t') {
+                    bk.drawRune(font.data, codepoint.value, Vec2(textOffsetX, textOffsetY), options.color);
                 }
                 if (glyphInfo.advanceX) {
                     textOffsetX += glyphInfo.advanceX + font.runeSpacing;
@@ -2359,7 +2299,7 @@ Vec2 drawText(FontId font, IStr text, Vec2 position, DrawOptions options = DrawO
                     textOffsetX += glyphInfo.rect.w + font.runeSpacing;
                 }
                 drawCodepointCounter += 1;
-                lineCodepointIndex += codepointSize;
+                lineCodepointIndex += codepoint.size;
             }
             drawCodepointCounter += 1;
             textOffsetY += font.lineSpacing;

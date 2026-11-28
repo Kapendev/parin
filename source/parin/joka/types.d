@@ -1626,6 +1626,64 @@ pragma(inline, true) {
     }
 }
 
+/// The result of decoding a UTF-8 codepoint.
+struct CodepointDecodeResult {
+    dchar value = '?'; /// The decoded codepoint, or '?' on invalid data.
+    Sz size = 0;       /// The number of bytes consumed. Zero means no valid codepoint was decoded.
+
+    @safe nothrow @nogc:
+
+    /// Returns true when a codepoint was decoded.
+    bool isValid() const {
+        return size != 0;
+    }
+}
+
+/// Decodes a UTF-8 codepoint from `str` at `index`.
+/// On invalid data, returns a result with `value == '?'` and `size == 1` when inside bounds.
+@trusted nothrow @nogc
+CodepointDecodeResult decodeCodepoint(IStr str, Sz index = 0) {
+    if (index >= str.length) return CodepointDecodeResult('?', 0);
+    auto p = str.ptr + index;
+    auto b0 = p[0];
+    if ((b0 & 0x80) == 0x00) {
+        return CodepointDecodeResult(cast(dchar) b0, 1);
+    } else if ((b0 & 0xE0) == 0xC0) {
+        if (index + 1 >= str.length) return CodepointDecodeResult('?', 1);
+        auto b1 = p[1];
+        if ((b1 & 0xC0) != 0x80) return CodepointDecodeResult('?', 1);
+        return CodepointDecodeResult(cast(dchar) (((b0 & 0x1F) << 6) | (b1 & 0x3F)), 2);
+    } else if ((b0 & 0xF0) == 0xE0) {
+        if (index + 2 >= str.length) return CodepointDecodeResult('?', 1);
+        auto b1 = p[1];
+        auto b2 = p[2];
+        if (((b1 & 0xC0) != 0x80) || ((b2 & 0xC0) != 0x80)) return CodepointDecodeResult('?', 1);
+        return CodepointDecodeResult(cast(dchar) (((b0 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F)), 3);
+    } else if ((b0 & 0xF8) == 0xF0) {
+        if (index + 3 >= str.length) return CodepointDecodeResult('?', 1);
+        auto b1 = p[1];
+        auto b2 = p[2];
+        auto b3 = p[3];
+        if (((b1 & 0xC0) != 0x80) || ((b2 & 0xC0) != 0x80) || ((b3 & 0xC0) != 0x80)) return CodepointDecodeResult('?', 1);
+        return CodepointDecodeResult(cast(dchar) (((b0 & 0x07) << 18) | ((b1 & 0x3F) << 12) | ((b2 & 0x3F) << 6) | (b3 & 0x3F)), 4);
+    }
+    return CodepointDecodeResult('?', 1);
+}
+
+/// Decodes the UTF-8 codepoint immediately before `index` in `str`.
+/// On invalid data, returns a result with `value == '?'` and `size == 0`.
+@trusted nothrow @nogc
+CodepointDecodeResult decodeCodepointBefore(IStr str, Sz index) {
+    if (index == 0 || index > str.length) return CodepointDecodeResult('?', 0);
+    auto i = index;
+    do {
+        i -= 1;
+    } while (i > 0 && ((str[i] & 0xC0) == 0x80));
+    auto result = decodeCodepoint(str, i);
+    if (result.size == 0 || i + result.size != index) return CodepointDecodeResult('?', 0);
+    return result;
+}
+
 /// Returns true if the two strings are equal, ignoring case.
 bool equalsNoCase(IStr str, IStr other) {
     if (str.length != other.length) return false;
