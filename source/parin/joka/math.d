@@ -148,7 +148,7 @@ struct Rgba {
     ubyte g; /// The G component of the color.
     ubyte b; /// The B component of the color.
     ubyte a; /// The A component of the color.
-    alias items this;
+    alias this = items;
 
     enum form   = "rgba";           /// The form of the color.
     enum zero   = Rgba(0, 0, 0, 0); /// The zero value of the color.
@@ -223,7 +223,7 @@ struct Rgba {
 struct GVec2(T) {
     T x = 0; /// The X component of the vector.
     T y = 0; /// The Y component of the vector.
-    alias items this;
+    alias this = items;
 
     enum form   = "xy";    /// The form of the vector.
     enum zero   = This(0); /// The zero value of the vector.
@@ -398,7 +398,7 @@ struct GVec3(T) {
     T x = 0; /// The X component of the vector.
     T y = 0; /// The Y component of the vector.
     T z = 0; /// The Z component of the vector.
-    alias items this;
+    alias this = items;
 
     enum form   = "xyz";   /// The form of the vector.
     enum zero   = This(0); /// The zero value of the vector.
@@ -577,7 +577,7 @@ struct GVec4(T) {
     T y = 0; /// The Y component of the vector.
     T z = 0; /// The Z component of the vector.
     T w = 0; /// The W component of the vector.
-    alias items this;
+    alias this = items;
 
     enum form   = "xyzw";  /// The form of the vector.
     enum zero   = This(0); /// The zero value of the vector.

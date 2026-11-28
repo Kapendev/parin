@@ -176,7 +176,7 @@ enum MuKeyFlag : MuKeyFlags {
 struct MuStack(T, Sz N) {
     int idx;
     StaticArray!(T, N) data;
-    alias data this;
+    alias this = data;
 
     @safe nothrow @nogc:
 

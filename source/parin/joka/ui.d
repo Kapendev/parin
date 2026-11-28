@@ -182,21 +182,21 @@ struct UiCommandRect {
     UiCommandFlags flags;
     ushort border;
     IRect data;
-    alias data this;
+    alias this = data;
 }
 
 struct UiCommandText {
     UiCommandBase base;
     IRect area;
     IStr data;
-    alias data this;
+    alias this = data;
 }
 
 struct UiCommandIcon {
     UiCommandBase base;
     IRect area;
     UiIconId data;
-    alias data this;
+    alias this = data;
 }
 
 union UiCommand {
@@ -210,7 +210,7 @@ union UiCommand {
 struct UiCommands {
     UiCommand[] data;
     Sz length;
-    alias items this;
+    alias this = items;
 
     @safe nothrow @nogc:
 

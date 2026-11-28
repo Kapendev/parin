@@ -14,70 +14,33 @@ module parin.joka.memory;
 
 import parin.joka.types;
 
-MemoryContext __memoryContext;
-enum defaultJokaMemoryAlignment = 16;
+MemoryContext _memoryContext;
 
-// NOTE: Memory tracking related things are here.
 debug {
     version (D_BetterC) {
         enum isTrackingMemory = false;
     } else {
         enum isTrackingMemory = true;
 
-        struct _MallocInfo {
+        _MemoryTrackingState _memoryTrackingState;
+
+        struct _MemoryTrackingState {
+            _MemoryTrackingStateMallocInfo[void*] table;
+            Sz totalBytes;
+        }
+
+        struct _MemoryTrackingStateMallocInfo {
             IStr file;
             Sz line;
             Sz size;
             bool canIgnore;
-            IStr group;
         }
-
-        struct _MallocGroupInfo {
-            Sz size;
-            Sz count = 1;
-        }
-
-        struct _MallocGroupKey {
-            IStr file;
-            Sz line;
-            IStr group;
-        }
-
-        alias _MallocGroupKeyValue = KeyValuePair!(_MallocGroupKey, _MallocGroupInfo);
-
-        struct _MemoryTrackingState {
-            _MallocInfo[void*] table;
-            _MallocInfo[] invalidFreeTable;
-            IStr[] currentGroupStack;
-            Sz totalBytes;
-            bool canIgnoreInvalidFree;
-            Str infoBuffer;
-            _MallocGroupKeyValue[] groupBuffer;
-        }
-
-        _MemoryTrackingState _memoryTrackingState;
     }
 } else {
     enum isTrackingMemory = false;
 }
 
-/// Groups allocations under a name for tracking purposes.
-struct ScopedAllocationGroup {
-    IStr _currentAllocationGroup;
-
-    @safe nothrow:
-    @disable this();
-
-    this(IStr group) {
-        this._currentAllocationGroup = group;
-        beginAllocationGroup(group);
-    }
-
-    @nogc
-    ~this() {
-        endAllocationGroup();
-    }
-}
+enum defaultJokaMemoryAlignment = 16;
 
 // NOTE: The methods of `MemoryContext` are helpers that avoid `void*` mistakes.
 /// A dynamic allocator API.
@@ -117,26 +80,18 @@ struct ScopedMemoryContext {
     @disable this();
 
     this(MemoryContext newContext) {
-        this._previousMemoryContext = __memoryContext;
-        __memoryContext = newContext;
-    }
-
-    this(ref Arena arena) {
-        this(arena.toMemoryContext());
-    }
-
-    this(ref GrowingArena arena) {
-        this(arena.toMemoryContext());
+        this._previousMemoryContext = _memoryContext;
+        _memoryContext = newContext;
     }
 
     ~this() {
-        __memoryContext = _previousMemoryContext;
+        _memoryContext = _previousMemoryContext;
     }
 }
 
 /// Replaces the global memory context for the current scope with the default allocator.
 @safe nothrow @nogc
-ScopedMemoryContext ScopedDefaultMemoryContext() {
+ScopedMemoryContext ScopedMemoryContextDefault() {
     auto context = MemoryContext();
     jokaRestoreDefaultAllocatorSetup(context);
     return ScopedMemoryContext(context);
@@ -146,505 +101,336 @@ ScopedMemoryContext ScopedDefaultMemoryContext() {
 //   The attributes here might feel a bit random.
 //   For example, you could make malloc functions trusted.
 //   I am not the best at adding attributes, and I don't really care.
-// === BEGIN MEMORY BLOCK
 @system nothrow {
-version (JokaCustomMemory) {
-    extern(C) void* jokaSystemRealloc(void* ptr, Sz size, Sz oldSize = 0, IStr file = __FILE__, Sz line = __LINE__);
+    version (JokaCustomMemory) {
+        extern(C) void* jokaSystemRealloc(void* ptr, Sz size, Sz oldSize = 0, IStr file = __FILE__, Sz line = __LINE__);
 
-    extern(C) void* jokaSystemMalloc(Sz size, IStr file = __FILE__, Sz line = __LINE__) {
-        return jokaSystemRealloc(null, size, 0, file, line);
-    }
+        extern(C) void* jokaSystemMalloc(Sz size, IStr file = __FILE__, Sz line = __LINE__) {
+            return jokaSystemRealloc(null, size, 0, file, line);
+        }
 
-    extern(C) void jokaSystemFree(void* ptr, Sz oldSize = 0, IStr file = __FILE__, Sz line = __LINE__) {
-        jokaSystemRealloc(ptr, 0, oldSize, file, line);
-    }
-} else version (JokaGcMemory) {
-    import memoryd = core.memory;
+        extern(C) void jokaSystemFree(void* ptr, Sz oldSize = 0, IStr file = __FILE__, Sz line = __LINE__) {
+            jokaSystemRealloc(ptr, 0, oldSize, file, line);
+        }
+    } else version (JokaGcMemory) {
+        import memoryd = core.memory;
 
-    void* jokaSystemMalloc(Sz size, IStr file = __FILE__, Sz line = __LINE__) {
-        return memoryd.GC.malloc(size);
-    }
+        void* jokaSystemMalloc(Sz size, IStr file = __FILE__, Sz line = __LINE__) {
+            return memoryd.GC.malloc(size);
+        }
 
-    void* jokaSystemRealloc(void* ptr, Sz size, Sz oldSize = 0, IStr file = __FILE__, Sz line = __LINE__) {
-        if (size == 0) return null;
-        return memoryd.GC.realloc(ptr, size);
-    }
+        void* jokaSystemRealloc(void* ptr, Sz size, Sz oldSize = 0, IStr file = __FILE__, Sz line = __LINE__) {
+            if (size == 0) return null;
+            return memoryd.GC.realloc(ptr, size);
+        }
 
-    void jokaSystemFree(void* ptr, Sz oldSize = 0, IStr file = __FILE__, Sz line = __LINE__) {}
-} else {
-    private extern(C) pragma(mangle, "realloc") nothrow @nogc void* _stdc_realloc(void* ptr, size_t size);
+        void jokaSystemFree(void* ptr, Sz oldSize = 0, IStr file = __FILE__, Sz line = __LINE__) {}
+    } else {
+        private extern(C) pragma(mangle, "realloc") nothrow @nogc void* _stdc_realloc(void* ptr, size_t size);
 
-    version (JokaMemoryStubs) {
-        version (WebAssembly) {
-            import parin.joka.warena;
-            WasmArena __jokaMemoryArena;
+        version (JokaMemoryStubs) {
+            version (WebAssembly) {
+                import parin.joka.warena;
+                WasmArena __jokaMemoryArena;
 
-            private nothrow @nogc void* __joka_stdc_realloc(void* ptr, size_t size, size_t oldSize) {
-                return __jokaMemoryArena.realloc(0, ptr, oldSize, size);
+                private nothrow @nogc void* __joka_stdc_realloc(void* ptr, size_t size, size_t oldSize) {
+                    return __jokaMemoryArena.realloc(0, ptr, oldSize, size);
+                }
+            } else {
+                ubyte[kilobyte] __jokaMemoryArenaData = void;
+                Arena __jokaMemoryArena;
+
+                private nothrow @nogc void* __joka_stdc_realloc(void* ptr, size_t size, size_t oldSize) {
+                    if (__jokaMemoryArena.capacity == 0) __jokaMemoryArena.ready(__jokaMemoryArenaData);
+                    return __jokaMemoryArena.realloc(0, ptr, oldSize, size);
+                }
+            }
+
+            private extern(C) pragma(mangle, "realloc") nothrow @nogc void* _stdc_realloc(void* ptr, size_t size) {
+                return __joka_stdc_realloc(ptr, size, 0);
+            }
+
+            private nothrow @nogc void* stdc_realloc(void* ptr, size_t size, size_t oldSize) {
+                return __joka_stdc_realloc(ptr, size, oldSize);
             }
         } else {
-            ubyte[kilobyte] __jokaMemoryArenaData = void;
-            Arena __jokaMemoryArena;
-
-            private nothrow @nogc void* __joka_stdc_realloc(void* ptr, size_t size, size_t oldSize) {
-                if (__jokaMemoryArena.capacity == 0) __jokaMemoryArena.ready(__jokaMemoryArenaData);
-                return __jokaMemoryArena.realloc(0, ptr, oldSize, size);
+            private nothrow @nogc void* stdc_realloc(void* ptr, size_t size, size_t oldSize) {
+                return _stdc_realloc(ptr, size);
             }
         }
 
-        private extern(C) pragma(mangle, "realloc") nothrow @nogc void* _stdc_realloc(void* ptr, size_t size) {
-            return __joka_stdc_realloc(ptr, size, 0);
-        }
-
-        private nothrow @nogc void* stdc_realloc(void* ptr, size_t size, size_t oldSize) {
-            return __joka_stdc_realloc(ptr, size, oldSize);
-        }
-    } else {
-        private nothrow @nogc void* stdc_realloc(void* ptr, size_t size, size_t oldSize) {
-            return _stdc_realloc(ptr, size);
-        }
-    }
-
-    /// Allocates a block of memory.
-    void* jokaSystemMalloc(Sz size, IStr file = __FILE__, Sz line = __LINE__) {
-        if (size == 0) return null;
-        auto result = stdc_realloc(null, size, 0);
-        static if (isTrackingMemory) {
-            if (result) {
-                _memoryTrackingState.table[result] = _MallocInfo(
-                    file,
-                    line,
-                    size,
-                    false,
-                    _memoryTrackingState.currentGroupStack.length ? _memoryTrackingState.currentGroupStack[$ - 1] : "",
-                );
-                _memoryTrackingState.totalBytes += size;
-            }
-        }
-        return result;
-    }
-
-    /// Reallocates a block of memory.
-    void* jokaSystemRealloc(void* ptr, Sz size, Sz oldSize = 0, IStr file = __FILE__, Sz line = __LINE__) {
-        if (size == 0) {
-            jokaSystemFree(ptr);
-            return null;
-        }
-
-        void* result;
-        if (ptr) {
+        /// Allocates a block of memory.
+        void* jokaSystemMalloc(Sz size, IStr file = __FILE__, Sz line = __LINE__) {
+            if (size == 0) return null;
+            auto result = stdc_realloc(null, size, 0);
             static if (isTrackingMemory) {
-                if (auto mallocValue = ptr in _memoryTrackingState.table) {
-                    result = stdc_realloc(ptr, size, oldSize);
-                    if (result) {
-                        _memoryTrackingState.table[result] = _MallocInfo(
-                            file,
-                            line,
-                            size,
-                            mallocValue.canIgnore,
-                            _memoryTrackingState.currentGroupStack.length ? _memoryTrackingState.currentGroupStack[$ - 1] : "",
-                        );
-                        _memoryTrackingState.totalBytes += size;
-                        _memoryTrackingState.totalBytes -= mallocValue.size;
-                        if (ptr != result) _memoryTrackingState.table.remove(ptr);
-                    }
-                } else {
-                    if (_memoryTrackingState.canIgnoreInvalidFree) {
-                        _memoryTrackingState.invalidFreeTable ~= _MallocInfo(
-                            file,
-                            line,
-                            size,
-                            false,
-                            _memoryTrackingState.currentGroupStack.length ? _memoryTrackingState.currentGroupStack[$ - 1] : "",
-                        );
+                if (result) {
+                    _memoryTrackingState.table[result] = _MemoryTrackingStateMallocInfo(file, line, size, false);
+                    _memoryTrackingState.totalBytes += size;
+                }
+            }
+            return result;
+        }
+
+        /// Reallocates a block of memory.
+        void* jokaSystemRealloc(void* ptr, Sz size, Sz oldSize = 0, IStr file = __FILE__, Sz line = __LINE__) {
+            if (size == 0) {
+                jokaSystemFree(ptr);
+                return null;
+            }
+
+            void* result;
+            if (ptr) {
+                static if (isTrackingMemory) {
+                    if (auto mallocValue = ptr in _memoryTrackingState.table) {
+                        result = stdc_realloc(ptr, size, oldSize);
+                        if (result) {
+                            _memoryTrackingState.table[result] = _MemoryTrackingStateMallocInfo(file, line, size, mallocValue.canIgnore);
+                            _memoryTrackingState.totalBytes += size;
+                            _memoryTrackingState.totalBytes -= mallocValue.size;
+                            if (ptr != result) _memoryTrackingState.table.remove(ptr);
+                        }
                     } else {
                         assert(0, "Invalid free.");
                     }
+                } else {
+                    result = stdc_realloc(ptr, size, oldSize);
                 }
             } else {
-                result = stdc_realloc(ptr, size, oldSize);
+                result = jokaSystemMalloc(size, file, line);
             }
-        } else {
-            result = jokaSystemMalloc(size, file, line);
+            return result;
         }
-        return result;
-    }
 
-    /// Frees a block of memory.
-    void jokaSystemFree(void* ptr, Sz oldSize = 0, IStr file = __FILE__, Sz line = __LINE__) {
-        static if (isTrackingMemory) {
-            if (ptr == null) return;
-            if (auto mallocValue = ptr in _memoryTrackingState.table) {
-                stdc_realloc(ptr, 0, oldSize);
-                _memoryTrackingState.totalBytes -= mallocValue.size;
-                _memoryTrackingState.table.remove(ptr);
-            } else {
-                if (_memoryTrackingState.canIgnoreInvalidFree) {
-                    _memoryTrackingState.invalidFreeTable ~= _MallocInfo(
-                        file,
-                        line,
-                        0,
-                        false,
-                        _memoryTrackingState.currentGroupStack.length ? _memoryTrackingState.currentGroupStack[$ - 1] : "",
-                    );
+        /// Frees a block of memory.
+        void jokaSystemFree(void* ptr, Sz oldSize = 0, IStr file = __FILE__, Sz line = __LINE__) {
+            static if (isTrackingMemory) {
+                if (ptr == null) return;
+                if (auto mallocValue = ptr in _memoryTrackingState.table) {
+                    stdc_realloc(ptr, 0, oldSize);
+                    _memoryTrackingState.totalBytes -= mallocValue.size;
+                    _memoryTrackingState.table.remove(ptr);
                 } else {
                     assert(0, "Invalid free.");
                 }
-            }
-        } else {
-            stdc_realloc(ptr, 0, oldSize);
-        }
-    }
-}
-
-/// A realloc wrapper that uses the system allocator.
-void* jokaSystemReallocWrapper(void* allocatorState, Sz alignment, void* oldPtr, Sz oldSize, Sz newSize, IStr file, Sz line) {
-    return jokaSystemRealloc(oldPtr, newSize, oldSize, file, line);
-}
-
-/// Allocates a block of memory.
-void* jokaMalloc(Sz size, IStr file = __FILE__, Sz line = __LINE__) {
-    if (__memoryContext.reallocFunc == null) jokaRestoreDefaultAllocatorSetup(__memoryContext);
-    return __memoryContext.malloc(0, size, file, line);
-}
-
-/// Reallocates a block of memory.
-void* jokaRealloc(void* ptr, Sz size, Sz oldSize = 0, IStr file = __FILE__, Sz line = __LINE__) {
-    if (__memoryContext.reallocFunc == null) jokaRestoreDefaultAllocatorSetup(__memoryContext);
-    return __memoryContext.realloc(0, ptr, oldSize, size, file, line);
-}
-
-/// Frees a block of memory.
-void jokaFree(void* ptr, Sz oldSize = 0, IStr file = __FILE__, Sz line = __LINE__) {
-    if (__memoryContext.reallocFunc == null) jokaRestoreDefaultAllocatorSetup(__memoryContext);
-    __memoryContext.free(0, ptr, oldSize, file, line);
-}
-
-@trusted {
-    /// Allocates memory for a value without initializing it.
-    T* jokaMakeBlank(T)(IStr file = __FILE__, Sz line = __LINE__) {
-        version (JokaMallocOnly) {
-            static assert(0, "Templated single-allocation functions are disabled under `JokaMallocOnly`. Use `jokaMalloc` or containers.");
-        }
-        return cast(T*) jokaMalloc(T.sizeof, file, line);
-    }
-
-    /// Allocates memory for a value without initializing it.
-    T* jokaMakeBlank(T)(MemoryContext context, IStr file = __FILE__, Sz line = __LINE__) {
-        with (ScopedMemoryContext(context)) {
-            return jokaMakeBlank!T(file, line);
-        }
-    }
-
-    /// Allocates memory for a value and initializes it.
-    T* jokaMake(T)(IStr file = __FILE__, Sz line = __LINE__) {
-        auto result = jokaMakeBlank!T(file, line);
-        if (result) *result = T.init;
-        return result;
-    }
-
-    /// Allocates memory for a value and initializes it.
-    T* jokaMake(T)(MemoryContext context, IStr file = __FILE__, Sz line = __LINE__) {
-        with (ScopedMemoryContext(context)) {
-            return jokaMake!T(file, line);
-        }
-    }
-
-    /// Allocates memory for a value and initializes it.
-    T* jokaMake(T)(const(T) value, IStr file = __FILE__, Sz line = __LINE__) {
-        auto result = jokaMakeBlank!T(file, line);
-        if (result) *result = cast(T) value;
-        return result;
-    }
-
-    /// Allocates memory for a value and initializes it.
-    T* jokaMake(T)(MemoryContext context, const(T) value, IStr file = __FILE__, Sz line = __LINE__) {
-        with (ScopedMemoryContext(context)) {
-            return jokaMake!T(value, file, line);
-        }
-    }
-
-    /// Allocates a slice without initializing its elements.
-    T[] jokaMakeSliceBlank(T)(Sz length, IStr file = __FILE__, Sz line = __LINE__) {
-        auto result = (cast(T*) jokaMalloc(T.sizeof * length, file, line))[0 .. length];
-        if (result.ptr) return result;
-        return [];
-    }
-
-    /// Allocates a slice without initializing its elements.
-    T[] jokaMakeSliceBlank(T)(MemoryContext context, Sz length, IStr file = __FILE__, Sz line = __LINE__) {
-        with (ScopedMemoryContext(context)) {
-            return jokaMakeSliceBlank!T(length, file, line);
-        }
-    }
-
-    /// Allocates a slice and initializes its elements.
-    T[] jokaMakeSlice(T)(Sz length, IStr file = __FILE__, Sz line = __LINE__) {
-        auto result = jokaMakeSliceBlank!T(length, file, line);
-        foreach (ref item; result) item = T.init;
-        return result;
-    }
-
-    /// Allocates a slice and initializes its elements.
-    T[] jokaMakeSlice(T)(MemoryContext context, Sz length, IStr file = __FILE__, Sz line = __LINE__) {
-        with (ScopedMemoryContext(context)) {
-            return jokaMakeSlice!T(length, file, line);
-        }
-    }
-
-    /// Allocates a slice and initializes its elements.
-    T[] jokaMakeSlice(T)(Sz length, const(T) value, IStr file = __FILE__, Sz line = __LINE__) {
-        auto result = jokaMakeSliceBlank!T(length, file, line);
-        foreach (ref item; result) item = value;
-        return result;
-    }
-
-    /// Allocates a slice and initializes its elements.
-    T[] jokaMakeSlice(T)(MemoryContext context, Sz length, const(T) value, IStr file = __FILE__, Sz line = __LINE__) {
-        with (ScopedMemoryContext(context)) {
-            return jokaMakeSlice!T(length, value, file, line);
-        }
-    }
-
-    /// Allocates a slice and initializes its elements.
-    T[] jokaMakeSlice(T)(const(T)[] values, IStr file = __FILE__, Sz line = __LINE__) {
-        auto result = jokaMakeSliceBlank!T(values.length, file, line);
-        if (result.ptr) jokaMemcpy(result.ptr, values.ptr, T.sizeof * values.length);
-        return result;
-    }
-
-    /// Allocates a slice and initializes its elements.
-    T[] jokaMakeSlice(T)(MemoryContext context, const(T)[] values, IStr file = __FILE__, Sz line = __LINE__) {
-        with (ScopedMemoryContext(context)) {
-            return jokaMakeSlice!T(values, file, line);
-        }
-    }
-
-    // NOTE: The resize and joint functions below are kinda part of the "blank" functions.
-    //   The first one will not initialize new memory, and the second one will zero new memory instead of default initializing it.
-    //   Joint allocations work like that because it's harder to initialize them manually.
-    //
-    //   In theory, you would want maybe three versions,
-    //   so `jokaResizeSlice`, `jokaResizeSliceBlank`, and `jokaResizeZero` for example,
-    //   but that is starting to look ugly.
-    //   I don't want to repeat the mistake that some libraries make where you have 20+ functions for basic stuff that you can do manually anyway.
-
-    /// Resizes a slice, with the previous pointer getting freed.
-    T[] jokaResizeSlice(T)(T* values, Sz length, Sz oldLength = 0, IStr file = __FILE__, Sz line = __LINE__) {
-        auto result = (cast(T*) jokaRealloc(values, T.sizeof * length, T.sizeof * oldLength, file, line))[0 .. length];
-        if (result.ptr) return result;
-        return [];
-    }
-
-    /// Resizes a slice, with the previous pointer getting freed.
-    T[] jokaResizeSlice(T)(MemoryContext context, T* values, Sz length, Sz oldLength = 0, IStr file = __FILE__, Sz line = __LINE__) {
-        with (ScopedMemoryContext(context)) {
-            return jokaResizeSlice!T(values, length, oldLength, file, line);
-        }
-    }
-
-    // NOTE: This function can be optimized by using only one `static foreach`.
-    /// Allocates a struct's slice fields in a single contiguous block without initializing them.
-    /// Free the entire block by freeing the first field's pointer.
-    T jokaMakeJointBlank(T)(Sz* outTotalBytes, Sz[] lengths...) if (is(T == struct)) {
-        enum commonAlignment = typeof(T.tupleof[0][0]).alignof;
-        if (lengths.length != T.tupleof.length) assert(0, "Lengths count doesn't match member count.");
-
-        Sz totalBytes;
-        static foreach (i, member; T.tupleof) {
-            static assert(
-                is(typeof(member) : const(M)[], M) || isBufferContainerType!(typeof(member)),
-                "Member `" ~ member.stringof ~ "` must be a slice or a buffer list.",
-            );
-            totalBytes = (totalBytes + (typeof(member[0]).alignof - 1)) & ~(typeof(member[0]).alignof - 1);
-            totalBytes += typeof(member[0]).sizeof * lengths[i];
-        }
-
-        auto memory = cast(ubyte*) jokaMalloc(totalBytes);
-        if (memory) {
-            if (outTotalBytes) *outTotalBytes = totalBytes;
-        } else {
-            if (outTotalBytes) *outTotalBytes = 0;
-            return T();
-        }
-
-        auto result = T();
-        auto offset = cast(Sz) 0;
-        static foreach (i, member; T.tupleof) {
-            offset = (offset + (typeof(member[0]).alignof - 1)) & ~(typeof(member[0]).alignof - 1);
-            static if (isBufferContainerType!(typeof(member))) {
-                result.tupleof[i] = BufferList!(member.Item)(  (cast(typeof(member[0])*) (memory + offset))[0 .. lengths[i]]  );
             } else {
-                result.tupleof[i] = (  cast(typeof(member[0])*) (memory + offset)  )[0 .. lengths[i]];
+                stdc_realloc(ptr, 0, oldSize);
             }
-            offset += typeof(member[0]).sizeof * lengths[i];
-        }
-        return result;
-    }
-
-    /// Allocates a struct's slice fields in a single contiguous block without initializing them.
-    /// Free the entire block by freeing the first field's pointer.
-    T jokaMakeJointBlank(T)(MemoryContext context, Sz* outTotalBytes, Sz[] lengths...) if (is(T == struct)) {
-        with (ScopedMemoryContext(context)) {
-            return jokaMakeJointBlank!T(outTotalBytes, lengths);
         }
     }
 
-    /// Allocates a struct's slice fields in a single contiguous block and initializes them to zero.
-    /// Free the entire block by freeing the first field's pointer.
-    T jokaMakeJoint(T)(Sz[] lengths...) if (is(T == struct)) {
-        Sz totalBytes;
-        auto result = jokaMakeJointBlank!T(&totalBytes, lengths);
-        if (totalBytes) jokaMemset(result.tupleof[0].ptr, 0, totalBytes);
-        return result;
+    /// A realloc wrapper that uses the system allocator.
+    void* jokaSystemReallocWrapper(void* allocatorState, Sz alignment, void* oldPtr, Sz oldSize, Sz newSize, IStr file, Sz line) {
+        return jokaSystemRealloc(oldPtr, newSize, oldSize, file, line);
     }
 
-    /// Allocates a struct's slice fields in a single contiguous block and initializes them to zero.
-    /// Free the entire block by freeing the first field's pointer.
-    T jokaMakeJoint(T)(MemoryContext context, Sz[] lengths...) if (is(T == struct)) {
-        with (ScopedMemoryContext(context)) {
-            return jokaMakeJoint!T(lengths);
+    /// Allocates a block of memory.
+    void* jokaMalloc(Sz size, IStr file = __FILE__, Sz line = __LINE__) {
+        if (_memoryContext.reallocFunc == null) jokaRestoreDefaultAllocatorSetup(_memoryContext);
+        return _memoryContext.malloc(0, size, file, line);
+    }
+
+    /// Reallocates a block of memory.
+    void* jokaRealloc(void* ptr, Sz size, Sz oldSize = 0, IStr file = __FILE__, Sz line = __LINE__) {
+        if (_memoryContext.reallocFunc == null) jokaRestoreDefaultAllocatorSetup(_memoryContext);
+        return _memoryContext.realloc(0, ptr, oldSize, size, file, line);
+    }
+
+    /// Frees a block of memory.
+    void jokaFree(void* ptr, Sz oldSize = 0, IStr file = __FILE__, Sz line = __LINE__) {
+        if (_memoryContext.reallocFunc == null) jokaRestoreDefaultAllocatorSetup(_memoryContext);
+        _memoryContext.free(0, ptr, oldSize, file, line);
+    }
+
+    @trusted {
+        /// Allocates memory for a value without initializing it.
+        T* jokaMakeBlank(T)(IStr file = __FILE__, Sz line = __LINE__) {
+            version (JokaMallocOnly) {
+                static assert(0, "Templated single-allocation functions are disabled under `JokaMallocOnly`. Use `jokaMalloc` or containers.");
+            }
+            return cast(T*) jokaMalloc(T.sizeof, file, line);
         }
-    }
-}
 
-@trusted @nogc {
-    /// A realloc wrapper that always returns null.
-    void* nullAllocatorReallocWrapper(void* allocatorState, Sz alignment, void* oldPtr, Sz oldSize, Sz newSize, IStr file, Sz line) {
-        return null;
-    }
+        /// Allocates memory for a value and initializes it.
+        T* jokaMake(T)(IStr file = __FILE__, Sz line = __LINE__) {
+            auto result = jokaMakeBlank!T(file, line);
+            if (result) *result = T.init;
+            return result;
+        }
 
-    /// Configures a memory context to use the null allocator.
-    void jokaRestoreNullAllocatorSetup(ref MemoryContext context) {
-        context.allocatorState = null;
-        context.reallocFunc = &nullAllocatorReallocWrapper;
-    }
+        /// Allocates memory for a value and initializes it.
+        T* jokaMake(T)(const(T) value, IStr file = __FILE__, Sz line = __LINE__) {
+            auto result = jokaMakeBlank!T(file, line);
+            if (result) *result = cast(T) value;
+            return result;
+        }
 
-    /// Configures a memory context to use the default allocator.
-    void jokaRestoreDefaultAllocatorSetup(ref MemoryContext context) {
-        context.allocatorState = null;
-        context.reallocFunc = &jokaSystemReallocWrapper;
-    }
+        /// Allocates a slice without initializing its elements.
+        T[] jokaMakeSliceBlank(T)(Sz length, IStr file = __FILE__, Sz line = __LINE__) {
+            auto result = (cast(T*) jokaMalloc(T.sizeof * length, file, line))[0 .. length];
+            if (result.ptr) return result;
+            return [];
+        }
 
-    /// Sets a memory context to the global context if it has no realloc function.
-    void jokaEnsureCapture(ref MemoryContext capture) {
-        if (capture.reallocFunc != null) return;
-        if (__memoryContext.reallocFunc == null) jokaRestoreDefaultAllocatorSetup(__memoryContext);
-        capture = __memoryContext;
-    }
+        /// Allocates a slice and initializes its elements.
+        T[] jokaMakeSlice(T)(Sz length, IStr file = __FILE__, Sz line = __LINE__) {
+            auto result = jokaMakeSliceBlank!T(length, file, line);
+            foreach (ref item; result) item = T.init;
+            return result;
+        }
 
-    /// Marks an allocation as ignored by the memory tracker.
-    auto ignoreLeak(T)(T ptr) {
-        static if (__traits(hasMember, T, "ignoreLeak")) {
-            return ptr.ignoreLeak();
-        } else static if (is(T : const(A)[], A)) {
-            static if (isTrackingMemory) {
-                if (auto mallocValue = ptr.ptr in _memoryTrackingState.table) {
-                    mallocValue.canIgnore = true;
+        /// Allocates a slice and initializes its elements.
+        T[] jokaMakeSlice(T)(Sz length, const(T) value, IStr file = __FILE__, Sz line = __LINE__) {
+            auto result = jokaMakeSliceBlank!T(length, file, line);
+            foreach (ref item; result) item = value;
+            return result;
+        }
+
+        /// Allocates a slice and initializes its elements.
+        T[] jokaMakeSlice(T)(const(T)[] values, IStr file = __FILE__, Sz line = __LINE__) {
+            auto result = jokaMakeSliceBlank!T(values.length, file, line);
+            if (result.ptr) jokaMemcpy(result.ptr, values.ptr, T.sizeof * values.length);
+            return result;
+        }
+
+        // NOTE: The resize and joint functions below are kinda part of the "blank" functions.
+        //   The first one will not initialize new memory, and the second one will zero new memory instead of default initializing it.
+        //   Joint allocations work like that because it's harder to initialize them manually.
+        //
+        //   In theory, you would want maybe three versions,
+        //   so `jokaResizeSlice`, `jokaResizeSliceBlank`, and `jokaResizeZero` for example,
+        //   but that is starting to look ugly.
+        //   I don't want to repeat the mistake that some libraries make where you have 20+ functions for basic stuff that you can do manually anyway.
+
+        /// Resizes a slice, with the previous pointer getting freed.
+        T[] jokaResizeSlice(T)(T* values, Sz length, Sz oldLength = 0, IStr file = __FILE__, Sz line = __LINE__) {
+            auto result = (cast(T*) jokaRealloc(values, T.sizeof * length, T.sizeof * oldLength, file, line))[0 .. length];
+            if (result.ptr) return result;
+            return [];
+        }
+
+        // NOTE: This function can be optimized by using only one `static foreach`.
+        /// Allocates a struct's slice fields in a single contiguous block without initializing them.
+        /// Free the entire block by freeing the first field's pointer.
+        T jokaMakeJointBlank(T)(Sz* outTotalBytes, Sz[] lengths...) if (is(T == struct)) {
+            enum commonAlignment = typeof(T.tupleof[0][0]).alignof;
+            if (lengths.length != T.tupleof.length) assert(0, "Lengths count doesn't match member count.");
+
+            Sz totalBytes;
+            static foreach (i, member; T.tupleof) {
+                static assert(
+                    is(typeof(member) : const(M)[], M) || isBufferContainerType!(typeof(member)),
+                    "Member `" ~ member.stringof ~ "` must be a slice or a buffer list.",
+                );
+                totalBytes = (totalBytes + (typeof(member[0]).alignof - 1)) & ~(typeof(member[0]).alignof - 1);
+                totalBytes += typeof(member[0]).sizeof * lengths[i];
+            }
+
+            auto memory = cast(ubyte*) jokaMalloc(totalBytes);
+            if (memory) {
+                if (outTotalBytes) *outTotalBytes = totalBytes;
+            } else {
+                if (outTotalBytes) *outTotalBytes = 0;
+                return T();
+            }
+
+            auto result = T();
+            auto offset = cast(Sz) 0;
+            static foreach (i, member; T.tupleof) {
+                offset = (offset + (typeof(member[0]).alignof - 1)) & ~(typeof(member[0]).alignof - 1);
+                static if (isBufferContainerType!(typeof(member))) {
+                    result.tupleof[i] = BufferList!(member.Item)(  (cast(typeof(member[0])*) (memory + offset))[0 .. lengths[i]]  );
+                } else {
+                    result.tupleof[i] = (  cast(typeof(member[0])*) (memory + offset)  )[0 .. lengths[i]];
                 }
+                offset += typeof(member[0]).sizeof * lengths[i];
             }
-            return ptr;
-        } else static if (is(T : const(void)*)) {
-            static if (isTrackingMemory) {
-                if (auto mallocValue = ptr in _memoryTrackingState.table) {
-                    mallocValue.canIgnore = true;
+            return result;
+        }
+
+        /// Allocates a struct's slice fields in a single contiguous block and initializes them to zero.
+        /// Free the entire block by freeing the first field's pointer.
+        T jokaMakeJoint(T)(Sz[] lengths...) if (is(T == struct)) {
+            Sz totalBytes;
+            auto result = jokaMakeJointBlank!T(&totalBytes, lengths);
+            if (totalBytes) jokaMemset(result.tupleof[0].ptr, 0, totalBytes);
+            return result;
+        }
+    }
+
+    @trusted @nogc {
+        /// A realloc wrapper that always returns null.
+        void* nullAllocatorReallocWrapper(void* allocatorState, Sz alignment, void* oldPtr, Sz oldSize, Sz newSize, IStr file, Sz line) {
+            return null;
+        }
+
+        /// Configures a memory context to use the null allocator.
+        void jokaRestoreNullAllocatorSetup(ref MemoryContext context) {
+            context.allocatorState = null;
+            context.reallocFunc = &nullAllocatorReallocWrapper;
+        }
+
+        /// Configures a memory context to use the default allocator.
+        void jokaRestoreDefaultAllocatorSetup(ref MemoryContext context) {
+            context.allocatorState = null;
+            context.reallocFunc = &jokaSystemReallocWrapper;
+        }
+
+        /// Sets a memory context to the global context if it has no realloc function.
+        void jokaEnsureCapture(ref MemoryContext capture) {
+            if (capture.reallocFunc != null) return;
+            if (_memoryContext.reallocFunc == null) jokaRestoreDefaultAllocatorSetup(_memoryContext);
+            capture = _memoryContext;
+        }
+
+        /// Marks an allocation as ignored by the memory tracker.
+        auto ignoreLeak(T)(T ptr) {
+            static if (__traits(hasMember, T, "ignoreLeak")) {
+                return ptr.ignoreLeak();
+            } else static if (is(T : const(A)[], A)) {
+                static if (isTrackingMemory) {
+                    if (auto mallocValue = ptr.ptr in _memoryTrackingState.table) {
+                        mallocValue.canIgnore = true;
+                    }
                 }
+                return ptr;
+            } else static if (is(T : const(void)*)) {
+                static if (isTrackingMemory) {
+                    if (auto mallocValue = ptr in _memoryTrackingState.table) {
+                        mallocValue.canIgnore = true;
+                    }
+                }
+                return ptr;
+            } else {
+                static assert(0, "Type doesn't implement the `ignoreLeak` function.");
             }
-            return ptr;
-        } else {
-            static assert(0, "Type doesn't implement the `ignoreLeak` function.");
         }
     }
 }
-
-/// Begins a new allocation group for the memory tracker and returns the current group depth.
-@trusted
-Sz beginAllocationGroup(IStr group) {
-    static if (isTrackingMemory) {
-        // NOTE: Doesn't make a copy. A group is treated just like a file.
-        _memoryTrackingState.currentGroupStack ~= group;
-        return _memoryTrackingState.currentGroupStack.length;
-    } else {
-        return 0;
-    }
-}
-
-/// Ends the current allocation group for the memory tracker and returns the current group depth.
-@trusted @nogc
-Sz endAllocationGroup() {
-    static if (isTrackingMemory) {
-        if (_memoryTrackingState.currentGroupStack.length) {
-            _memoryTrackingState.currentGroupStack = _memoryTrackingState.currentGroupStack[0 .. $ - 1];
-        }
-        return _memoryTrackingState.currentGroupStack.length;
-    } else {
-        return 0;
-    }
-}}
-// === END MEMORY BLOCK
 
 /// Returns a summary of memory leaks and invalid frees detected by the memory tracker.
 @trusted nothrow
-IStr memoryTrackingInfo(IStr pathFilter = "", bool canShowEmpty = false) {
+IStr memoryTrackingInfo() {
+    static IStr infoBuffer;
+
     static if (isTrackingMemory) {
-        // TODO: This needs to be simpler because it was so hard to remember how it works.
-        static void _updateGroupBuffer(T)(ref T table) {
-            _memoryTrackingState.groupBuffer.length = 0;
-            foreach (key, value; table) {
-                if (value.canIgnore) continue;
-                auto groupKey = _MallocGroupKey(value.file, value.line, value.group);
-                auto found = false;
-                foreach (ref entry; _memoryTrackingState.groupBuffer) {
-                    auto keysAreSame = entry.key.file  == groupKey.file && entry.key.line  == groupKey.line && entry.key.group == groupKey.group;
-                    if (keysAreSame) {
-                        entry.value.size += value.size;
-                        entry.value.count += 1;
-                        found = true;
-                        break;
-                    }
-                }
-                if (!found) {
-                    _memoryTrackingState.groupBuffer ~= _MallocGroupKeyValue(groupKey, _MallocGroupInfo(value.size, 1));
-                }
-            }
+        auto finalLength = _memoryTrackingState.table.length;
+        foreach (_, value; _memoryTrackingState.table) {
+            if (value.canIgnore) finalLength -= 1;
         }
 
-        try {
-            _memoryTrackingState.infoBuffer.length = 0;
-            auto finalLength = _memoryTrackingState.table.length;
-            foreach (key, value; _memoryTrackingState.table) if (value.canIgnore) finalLength -= 1;
-            auto ignoreCount = _memoryTrackingState.table.length - finalLength;
-            auto ignoreText = ignoreCount ? ", {} ignored".fmt(ignoreCount) : "";
-            auto filterText = pathFilter.length ? fmt("Filter: \"{}\"\n", pathFilter) : "";
-
-            if (canShowEmpty || finalLength != 0) {
-                _memoryTrackingState.infoBuffer ~= fmt("Memory Leaks: {} (total {} bytes{})\n{}", finalLength, _memoryTrackingState.totalBytes, ignoreText, filterText);
-            }
-            _updateGroupBuffer(_memoryTrackingState.table);
-            foreach (ref entry; _memoryTrackingState.groupBuffer) {
-                if (pathFilter.length && entry.key.file.findEnd(pathFilter) == -1) continue;
-                _memoryTrackingState.infoBuffer ~= fmt("  {} leak, {} bytes, {}:{}{}\n", entry.value.count, entry.value.size, entry.key.file, entry.key.line, entry.key.group.length ? " [group: \"{}\"]".fmt(entry.key.group) : "");
-            }
-            if (canShowEmpty || _memoryTrackingState.invalidFreeTable.length != 0) {
-                _memoryTrackingState.infoBuffer ~= fmt("Invalid Frees: {}\n{}", _memoryTrackingState.invalidFreeTable.length, filterText);
-            }
-            _updateGroupBuffer(_memoryTrackingState.invalidFreeTable);
-            foreach (ref entry; _memoryTrackingState.groupBuffer) {
-                if (pathFilter.length && entry.key.file.findEnd(pathFilter) == -1) continue;
-                _memoryTrackingState.infoBuffer ~= fmt("  {} free, {}:{}{}\n", entry.value.count, entry.key.file, entry.key.line, entry.key.group.length ? " [group: \"{}\"]".fmt(entry.key.group) : "");
-            }
-        } catch (Exception e) {
-            return "No memory tracking data available.\n";
+        infoBuffer.length = 0;
+        infoBuffer ~= "Leak Count: {} (ignored {}) (total {} bytes)\n".fmt(
+            finalLength,
+            _memoryTrackingState.table.length - finalLength,
+            _memoryTrackingState.totalBytes,
+        );
+        foreach (_, value; _memoryTrackingState.table) {
+            infoBuffer ~= fmt("  {}:{}: leaks {} bytes\n", value.file, value.line, value.size);
         }
-        return _memoryTrackingState.infoBuffer;
+        return infoBuffer;
     } else {
-        debug {
-            version (D_BetterC) {
-                return "No memory tracking data available in BetterC builds.\n";
-            }
-        } else {
-            return "No memory tracking data available in release builds.\n";
-        }
+        return "No memory tracking data available in release or BetterC builds.\n";
     }
 }
 
@@ -762,16 +548,8 @@ struct List(T) {
         append(args);
     }
 
-    this(ref Arena arena, const(T)[] args...) {
-        this(arena.toMemoryContext(), args);
-    }
-
-    this(ref GrowingArena arena, const(T)[] args...) {
-        this(arena.toMemoryContext(), args);
-    }
-
     this(const(T)[] args...) {
-        this(__memoryContext, args);
+        this(_memoryContext, args);
     }
 
     pragma(inline, true) @trusted @nogc {
@@ -1336,16 +1114,8 @@ struct SparseList(T, D = List!(SparseListItem!T)) if (isSparseContainerPartsVali
         append(args);
     }
 
-    this(ref Arena arena, const(T)[] args...) {
-        this(arena.toMemoryContext(), args);
-    }
-
-    this(ref GrowingArena arena, const(T)[] args...) {
-        this(arena.toMemoryContext(), args);
-    }
-
     this(const(T)[] args...) {
-        this(__memoryContext, args);
+        this(_memoryContext, args);
     }
 
     @nogc
@@ -1560,14 +1330,6 @@ struct GenList(T, D = SparseList!T, G = List!Gen) if (isGenContainerPartsValid!(
         generations.capture = capture;
     }
 
-    this(ref Arena arena) {
-        this(arena.toMemoryContext());
-    }
-
-    this(ref GrowingArena arena) {
-        this(arena.toMemoryContext());
-    }
-
     @nogc
     Sz length() {
         return data.length;
@@ -1737,14 +1499,6 @@ struct GBitList(T, D = List!T) if (__traits(isUnsigned, T)) {
         buckets.capture = capture;
     }
 
-    this(ref Arena arena) {
-        this(arena.toMemoryContext());
-    }
-
-    this(ref GrowingArena arena) {
-        this(arena.toMemoryContext());
-    }
-
     pragma(inline, true) @nogc {
         Sz capacity() {
             return cast(Sz) (buckets.length * bucketCapacity);
@@ -1873,14 +1627,6 @@ struct Grid(T, D = List!T) if (isBasicContainerType!D) {
 
     this(MemoryContext capture) {
         tiles.capture = capture;
-    }
-
-    this(ref Arena arena) {
-        this(arena.toMemoryContext());
-    }
-
-    this(ref GrowingArena arena) {
-        this(arena.toMemoryContext());
     }
 
     this(Sz rowCount, Sz colCount, T value = T.init, IStr file = __FILE__, Sz line = __LINE__) {

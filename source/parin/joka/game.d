@@ -1351,7 +1351,7 @@ alias StoryStack = FixedList!(StoryValue, defaultStoryFixedListCapacity);
 struct StoryValue {
     StoryValueData data;
 
-    alias data this;
+    alias this = data;
 
     @safe nothrow @nogc:
 

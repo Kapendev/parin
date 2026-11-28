@@ -25,8 +25,10 @@ alias IStrz   = const(char)*;  /// A C string of constant chars.
 alias IStrz16 = const(wchar)*; /// A C string of constant wchars.
 alias IStrz32 = const(dchar)*; /// A C string of constant dchars.
 
-alias UnionType = ubyte; /// The common union type for all tagged unions.
-alias Gen       = uint;  /// The type of a generation.
+/// The common union type for all tagged unions.
+alias UnionType = ubyte;
+/// The type of a generation.
+alias Gen = uint;
 
 /// The type of compile time alias arguments.
 alias AliasArgs(A...) = A;
@@ -80,14 +82,14 @@ struct requiredMember {}
 struct IndexedValue(V) {
     Sz index; /// The index of the value.
     V value;  /// The value.
-    alias value this;
+    alias this = value;
 }
 
 /// A value paired with its associated key.
 struct KeyValuePair(K, V) {
     K key;   /// The key of the value.
     V value; /// The value.
-    alias value this;
+    alias this = value;
 }
 
 /// A generational index.
@@ -114,7 +116,7 @@ struct GenIndex {
 /// A static array. It exists because of a BetterC + `struct[N]` issue (missing symbol).
 struct StaticArray(T, Sz N) {
     align(T.alignof) ubyte[T.sizeof * N] _data;
-    alias items this;
+    alias this = items;
 
     enum length   = N; /// The length of the array.
     enum capacity = N; /// The capacity of the array.
@@ -137,7 +139,7 @@ struct StaticArray(T, Sz N) {
 struct ForeignSlice(T) {
     T* ptr;    /// The pointer of the slice.
     Sz length; /// The length of the slice.
-    alias items this;
+    alias this = items;
 
     pragma(inline, true) @trusted nothrow @nogc:
 
@@ -848,7 +850,7 @@ pragma(inline, true) @safe nothrow @nogc {
 mixin template typed(T) {
     alias Base = T;
     T _data;
-    alias _data this;
+    alias this = _data;
 }
 
 /// Returns the index of an item inside the given alias arguments or -1 on error.
@@ -1167,9 +1169,6 @@ version (Windows) {
     enum eolOtherStr     = "\r\n"; /// The complementary OS End-of-Line string.
 }
 
-enum sp = Sep(" ");  /// Space separator.
-enum cm = Sep(", "); /// Comma + space separator.
-
 /// Path separator style.
 enum PathSepStyle {
     native,  /// The platform's default separator.
@@ -1180,8 +1179,9 @@ enum PathSepStyle {
 /// A separator marker for printing.
 struct Sep {
     IStr value; /// The value.
-    alias value this;
+    alias this = value;
 }
+
 /// A string pair.
 struct StrPair {
     IStr a; /// The first string.

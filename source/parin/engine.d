@@ -172,9 +172,6 @@ struct TextureId {
 
     @safe nothrow @nogc:
 
-    deprecated("It works like `isValid` in all cases.")
-    alias isNull = isValid;
-
     /// Checks whether the resource is valid (loaded).
     bool isValid() {
         return bk.textureIsValid(data);
@@ -232,9 +229,6 @@ struct FontId {
     ResourceId data;
 
     @safe nothrow @nogc:
-
-    deprecated("It works like `isValid` in all cases.")
-    alias isNull = isValid;
 
     /// Checks whether the resource is valid (loaded).
     bool isValid() {
@@ -309,9 +303,6 @@ struct SoundId {
     ResourceId data;
 
     @safe nothrow @nogc:
-
-    deprecated("It works like `isValid` in all cases.")
-    alias isNull = isValid;
 
     /// Checks whether the resource is valid (loaded). Null is invalid.
     bool isValid() {
@@ -420,9 +411,6 @@ struct ViewportId {
     ResourceId data;
 
     @safe nothrow @nogc:
-
-    deprecated("It works like `isValid` in all cases.")
-    alias isNull = isValid;
 
     /// Checks whether the resource is valid (loaded). Null is invalid.
     bool isValid() {
@@ -1137,10 +1125,10 @@ void _updateEngineMouseBuffer(Vec2 value) {
 }
 
 void _updateEngineWasdBuffer() {
-    enum moveRight = InputBinding(Gamepad.right, Key.right, Key.d);
-    enum moveLeft  = InputBinding(Gamepad.left,  Key.left,  Key.a);
-    enum moveDown  = InputBinding(Gamepad.down,  Key.down,  Key.s);
-    enum moveUp    = InputBinding(Gamepad.up,    Key.up,    Key.w);
+    enum moveRight = InputBinding(Gamepad.right, Keyboard.right, Keyboard.d);
+    enum moveLeft  = InputBinding(Gamepad.left,  Keyboard.left,  Keyboard.a);
+    enum moveDown  = InputBinding(Gamepad.down,  Keyboard.down,  Keyboard.s);
+    enum moveUp    = InputBinding(Gamepad.up,    Keyboard.up,    Keyboard.w);
 
     _engineState.wasdBuffer         = Vec2(moveRight.isDown - moveLeft.isDown, moveDown.isDown - moveUp.isDown);
     _engineState.wasdPressedBuffer  = Vec2(moveRight.isPressed - moveLeft.isPressed , moveDown.isPressed - moveUp.isPressed);
@@ -1530,15 +1518,6 @@ void setDefaultFont(FontId value) {
     _engineState.defaultFont = value;
 }
 
-deprecated("Use `isInvalidTextureVisible`.")
-alias isNullTextureVisible = isInvalidTextureVisible;
-deprecated("Use `setIsInvalidTextureVisible`.")
-alias setIsNullTextureVisible = setIsInvalidTextureVisible;
-deprecated("Use `isInvalidFontVisible`.")
-alias isNullFontVisible = isInvalidFontVisible;
-deprecated("Use `setIsInvalidFontVisible`.")
-alias setIsNullFontVisible = setIsInvalidFontVisible;
-
 /// Returns true if drawing is done when using a null texture.
 bool isInvalidTextureVisible() {
     return cast(bool) (_engineState.flags & EngineFlag.isInvalidTextureVisible);
@@ -1785,7 +1764,7 @@ bool isDown(char key) {
 
 /// Returns true if one of the specified characters is currently pressed.
 bool isDown(IStr keys) {
-    foreach (key; keys) if (key.isDown) return true;
+    foreach (key; keys) if (Keyboard.isDown) return true;
     return false;
 }
 
@@ -1818,7 +1797,7 @@ bool isPressed(char key) {
 
 /// Returns true if one of the specified characters was pressed this frame.
 bool isPressed(IStr keys) {
-    foreach (key; keys) if (key.isPressed) return true;
+    foreach (key; keys) if (Keyboard.isPressed) return true;
     return false;
 }
 
@@ -1851,7 +1830,7 @@ bool isReleased(char key) {
 
 /// Returns true if one of the specified characters was released this frame.
 bool isReleased(IStr keys) {
-    foreach (key; keys) if (key.isReleased) return true;
+    foreach (key; keys) if (Keyboard.isReleased) return true;
     return false;
 }
 
@@ -2697,37 +2676,37 @@ void handleUiInput(ref UiContext ui) {
     ui.input.mouseButtonPressed |= Mouse.middle.isPressed ? UiMouseButtonFlag.middle : 0;
     ui.input.mouseButtonReleased |= Mouse.middle.isReleased ? UiMouseButtonFlag.middle : 0;
 
-    ui.input.keyDown |= Key.left.isDown ? UiKeyFlag.left : 0;
-    ui.input.keyPressed |= Key.left.isPressed ? UiKeyFlag.left : 0;
-    ui.input.keyReleased |= Key.left.isReleased ? UiKeyFlag.left : 0;
+    ui.input.keyDown |= Keyboard.left.isDown ? UiKeyFlag.left : 0;
+    ui.input.keyPressed |= Keyboard.left.isPressed ? UiKeyFlag.left : 0;
+    ui.input.keyReleased |= Keyboard.left.isReleased ? UiKeyFlag.left : 0;
 
-    ui.input.keyDown |= Key.right.isDown ? UiKeyFlag.right : 0;
-    ui.input.keyPressed |= Key.right.isPressed ? UiKeyFlag.right : 0;
-    ui.input.keyReleased |= Key.right.isReleased ? UiKeyFlag.right : 0;
+    ui.input.keyDown |= Keyboard.right.isDown ? UiKeyFlag.right : 0;
+    ui.input.keyPressed |= Keyboard.right.isPressed ? UiKeyFlag.right : 0;
+    ui.input.keyReleased |= Keyboard.right.isReleased ? UiKeyFlag.right : 0;
 
-    ui.input.keyDown |= Key.up.isDown ? UiKeyFlag.up : 0;
-    ui.input.keyPressed |= Key.up.isPressed ? UiKeyFlag.up : 0;
-    ui.input.keyReleased |= Key.up.isReleased ? UiKeyFlag.up : 0;
+    ui.input.keyDown |= Keyboard.up.isDown ? UiKeyFlag.up : 0;
+    ui.input.keyPressed |= Keyboard.up.isPressed ? UiKeyFlag.up : 0;
+    ui.input.keyReleased |= Keyboard.up.isReleased ? UiKeyFlag.up : 0;
 
-    ui.input.keyDown |= Key.down.isDown ? UiKeyFlag.down : 0;
-    ui.input.keyPressed |= Key.down.isPressed ? UiKeyFlag.down : 0;
-    ui.input.keyReleased |= Key.down.isReleased ? UiKeyFlag.down : 0;
+    ui.input.keyDown |= Keyboard.down.isDown ? UiKeyFlag.down : 0;
+    ui.input.keyPressed |= Keyboard.down.isPressed ? UiKeyFlag.down : 0;
+    ui.input.keyReleased |= Keyboard.down.isReleased ? UiKeyFlag.down : 0;
 
-    ui.input.keyDown |= Key.tab.isDown ? UiKeyFlag.tab : 0;
-    ui.input.keyPressed |= Key.tab.isPressed ? UiKeyFlag.tab : 0;
-    ui.input.keyReleased |= Key.tab.isReleased ? UiKeyFlag.tab : 0;
+    ui.input.keyDown |= Keyboard.tab.isDown ? UiKeyFlag.tab : 0;
+    ui.input.keyPressed |= Keyboard.tab.isPressed ? UiKeyFlag.tab : 0;
+    ui.input.keyReleased |= Keyboard.tab.isReleased ? UiKeyFlag.tab : 0;
 
-    ui.input.keyDown |= Key.enter.isDown ? UiKeyFlag.enter : 0;
-    ui.input.keyPressed |= Key.enter.isPressed ? UiKeyFlag.enter : 0;
-    ui.input.keyReleased |= Key.enter.isReleased ? UiKeyFlag.enter : 0;
+    ui.input.keyDown |= Keyboard.enter.isDown ? UiKeyFlag.enter : 0;
+    ui.input.keyPressed |= Keyboard.enter.isPressed ? UiKeyFlag.enter : 0;
+    ui.input.keyReleased |= Keyboard.enter.isReleased ? UiKeyFlag.enter : 0;
 
-    ui.input.keyDown |= Key.esc.isDown ? UiKeyFlag.esc : 0;
-    ui.input.keyPressed |= Key.esc.isPressed ? UiKeyFlag.esc : 0;
-    ui.input.keyReleased |= Key.esc.isReleased ? UiKeyFlag.esc : 0;
+    ui.input.keyDown |= Keyboard.esc.isDown ? UiKeyFlag.esc : 0;
+    ui.input.keyPressed |= Keyboard.esc.isPressed ? UiKeyFlag.esc : 0;
+    ui.input.keyReleased |= Keyboard.esc.isReleased ? UiKeyFlag.esc : 0;
 
-    ui.input.keyDown |= Key.shift.isDown ? UiKeyFlag.shift : 0;
-    ui.input.keyPressed |= Key.shift.isPressed ? UiKeyFlag.shift : 0;
-    ui.input.keyReleased |= Key.shift.isReleased ? UiKeyFlag.shift : 0;
+    ui.input.keyDown |= Keyboard.shift.isDown ? UiKeyFlag.shift : 0;
+    ui.input.keyPressed |= Keyboard.shift.isPressed ? UiKeyFlag.shift : 0;
+    ui.input.keyReleased |= Keyboard.shift.isReleased ? UiKeyFlag.shift : 0;
 }
 
 /// Draws the microui context to the screen.

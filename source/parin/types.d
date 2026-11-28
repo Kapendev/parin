@@ -18,6 +18,7 @@ alias CallFunc = void function();           /// A function that takes no argumen
 alias ResourceId = GenIndex;                /// An identifier for a resource.
 
 /// An alias for the `Keyboard` enum. Prefer using the original enum for function parameters.
+deprecated("After serious voting time, this alias will be removed for the crime of being stupid.")
 alias Key = Keyboard;
 
 // People. Are a resource. Money on the table. PEOPLE! ARE! THE FOUNDATION! OF WHAT! WE! ARE! BUILDING HERE!
@@ -215,7 +216,7 @@ struct Surface {
     Wrap wrap;     /// The texture wrap mode used when this surface is uploaded to the GPU.
     bool isOwning; /// A value indicating if the pixels must be freed with the `free` function.
 
-    alias pixels this;
+    alias this = pixels;
 
     /// Creates a new surface with the specified width, and height.
     @safe nothrow

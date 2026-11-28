@@ -7,8 +7,10 @@ It's easy to set up, hackable, and comes with the essentials built in.
 
 ## Why Parin
 
-Parin sits somewhere between a small library like [raylib](https://www.raylib.com/) and a big engine like [Godot](https://godotengine.org/).
-It offers more direction than small libraries, but far less overhead than big engines.
+It's has a cute API.
+If you like Processing or RPGMaker vibes, then Parin is for you.
+The engine in general sits somewhere between a library like [raylib](https://www.raylib.com/) and an engine like [Godot](https://godotengine.org/).
+
 Its main ideas are:
 
 - **Code-driven design**: No engine-mandated architecture, so gameplay code can be structured however fits the game.
@@ -32,7 +34,7 @@ bool hello(float dt) {
 mixin runDemo!hello;
 ```
 
-## Major Features
+Major features:
 
 - Pixel-perfect physics engine
 - Flexible dialogue system
@@ -41,6 +43,7 @@ mixin runDemo!hello;
 - Simple UI library (WIP)
 - Includes extras like Box2D, Steamworks, ENet, and microui
 - Support for Web, Windows, Linux, and macOS
+- Documentation and examples
 
 ## Quick Start
 
