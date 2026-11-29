@@ -163,6 +163,8 @@ struct EngineState {
     bool depthSortActive;
 
     HexPalette!16 textCodePalette = pico8;
+    float textCodeShakeStrength = 1.0f;
+    float textCodeWaveStrength = 1.0f;
 
     EngineViewport viewport;
     GrowingArena arena;
@@ -1479,6 +1481,30 @@ void setTextCodePalette(HexPalette!16 value) {
     _engineState.textCodePalette = value;
 }
 
+/// Returns the shake strength used by text codes.
+@trusted nothrow @nogc
+float textCodeShakeStrength() {
+    return _engineState.textCodeShakeStrength;
+}
+
+/// Sets the shake strength used by text codes.
+@trusted nothrow @nogc
+void setTextCodeShakeStrength(float value) {
+    _engineState.textCodeShakeStrength = value;
+}
+
+/// Returns the wave strength used by text codes.
+@trusted nothrow @nogc
+float textCodeWaveStrength() {
+    return _engineState.textCodeWaveStrength;
+}
+
+/// Sets the wave strength used by text codes.
+@trusted nothrow @nogc
+void setTextCodeWaveStrength(float value) {
+    _engineState.textCodeWaveStrength = value;
+}
+
 
 /// Returns true if drawing is done when using a null texture.
 bool isInvalidTextureVisible() {
@@ -2317,10 +2343,10 @@ Vec2 drawText(FontId font, IStr text, Vec2 position, DrawOptions options = DrawO
                 auto drawOffset = Vec2();
                 auto t = cast(float) elapsedTime;
                 if (shake) {
-                    drawOffset.x += sin(t * 28.0f + visibleCodepointCount * 7.0f) * 1.0f;
-                    drawOffset.y += cos(t * 24.0f + visibleCodepointCount * 9.0f) * 1.0f;
+                    drawOffset.x += sin(t * 28.0f + visibleCodepointCount * 7.0f) * 1.0f * _engineState.textCodeShakeStrength;
+                    drawOffset.y += cos(t * 24.0f + visibleCodepointCount * 9.0f) * 1.0f * _engineState.textCodeShakeStrength;
                 }
-                if (wave) drawOffset.y += sin(t * 8.0f + visibleCodepointCount * 0.7f) * 2.0f;
+                if (wave) drawOffset.y += sin(t * 8.0f + visibleCodepointCount * 0.7f) * 2.0f * _engineState.textCodeWaveStrength;
                 if (cp.value != ' ' && cp.value != '\t') bk.drawRune(font.data, cp.value, Vec2(textOffsetX, textOffsetY) + drawOffset, drawColor);
                 visibleCodepointCount += 1;
                 j -= cp.size;
@@ -2341,10 +2367,10 @@ Vec2 drawText(FontId font, IStr text, Vec2 position, DrawOptions options = DrawO
                     auto drawOffset = Vec2();
                     auto t = cast(float) elapsedTime;
                     if (shake) {
-                        drawOffset.x += sin(t * 28.0f + visibleCodepointCount * 7.0f) * 1.0f;
-                        drawOffset.y += cos(t * 24.0f + visibleCodepointCount * 9.0f) * 1.0f;
+                        drawOffset.x += sin(t * 28.0f + visibleCodepointCount * 7.0f) * 1.0f * _engineState.textCodeShakeStrength;
+                        drawOffset.y += cos(t * 24.0f + visibleCodepointCount * 9.0f) * 1.0f * _engineState.textCodeShakeStrength;
                     }
-                    if (wave) drawOffset.y += sin(t * 8.0f + visibleCodepointCount * 0.7f) * 2.0f;
+                    if (wave) drawOffset.y += sin(t * 8.0f + visibleCodepointCount * 0.7f) * 2.0f * _engineState.textCodeWaveStrength;
                     if (cp.value != ' ' && cp.value != '\t') bk.drawRune(font.data, cp.value, Vec2(textOffsetX, textOffsetY) + drawOffset, drawColor);
                     textOffsetX += glyphInfo.advanceX ? glyphInfo.advanceX + font.runeSpacing : glyphInfo.rect.w + glyphInfo.offset.x + font.runeSpacing;
                     visibleCodepointCount += 1;
