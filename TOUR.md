@@ -429,6 +429,22 @@ Below are some drawing examples.
     }
     ```
 
+- Using text codes
+
+    ```d
+    bool update(float dt) {
+        drawText(`Color:   \^c8red\^r \^cbblue\^r`, Vec2(8, 8));
+        drawText(`Shake:   \^s1this text shakes\^s0`, Vec2(8, 24));
+        drawText(`Wave:    \^w1this text waves\^w0`, Vec2(8, 40));
+        drawText(`Rainbow: \^n1this text is rainbow\^n0`, Vec2(8, 56));
+        return false;
+    }
+    ```
+
+    Text codes start with `\^`.
+    Use `\^cX` for color (`X` is `0-9`, `a-f`, `A-F`), `\^r` to reset, `\^s1`/`\^s0` for shake, `\^w1`/`\^w0` for wave, and `\^n1`/`\^n0` for rainbow.
+    In normal D strings, write `\\^`.
+
 ## Sound
 
 Parin provides a set of sound functions. These include:

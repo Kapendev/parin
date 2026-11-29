@@ -223,6 +223,12 @@ void setIsPixelPerfect(bool value);
 ```d
 /// Returns the size of the text.
 Vec2 measureTextSize(FontId font, IStr text, DrawOptions options = DrawOptions(), TextOptions extra = TextOptions());
+/// The default 16-color palette used by text codes.
+enum defaultTextCodePalette = pico8;
+/// Returns the 16-color palette used by text codes.
+HexPalette!16 textCodePalette();
+/// Sets the 16-color palette used by text codes.
+void setTextCodePalette(HexPalette!16 value);
 /// Converts a scene point to a canvas point using the given camera and resolution.
 Vec2 toCanvasPoint(Vec2 point, ref Camera camera);
 /// Converts a canvas point to a scene point using the given camera and resolution.

@@ -162,6 +162,8 @@ struct EngineState {
     DepthSortMode depthSortMode;
     bool depthSortActive;
 
+    HexPalette!16 textCodePalette = pico8;
+
     EngineViewport viewport;
     GrowingArena arena;
 }
@@ -1462,6 +1464,22 @@ void setDefaultFont(FontId value) {
     _engineState.defaultFont = value;
 }
 
+/// The default 16-color palette used by text codes.
+enum defaultTextCodePalette = pico8;
+
+/// Returns the 16-color palette used by text codes.
+@trusted nothrow @nogc
+HexPalette!16 textCodePalette() {
+    return _engineState.textCodePalette;
+}
+
+/// Sets the 16-color palette used by text codes.
+@trusted nothrow @nogc
+void setTextCodePalette(HexPalette!16 value) {
+    _engineState.textCodePalette = value;
+}
+
+
 /// Returns true if drawing is done when using a null texture.
 bool isInvalidTextureVisible() {
     return cast(bool) (_engineState.flags & EngineFlag.isInvalidTextureVisible);
@@ -1502,35 +1520,70 @@ void setIsPixelPerfect(bool value) {
     _engineState.flags = value ? _engineState.flags | EngineFlag.isPixelPerfect : _engineState.flags & ~EngineFlag.isPixelPerfect;
 }
 
+@safe nothrow @nogc
+bool _parseTextCode(IStr text, ref Sz i, ref Rgba color, ref bool shake, ref bool wave, ref bool rainbow, Rgba baseColor) {
+    if (i + 2 >= text.length || text[i] != '\\' || text[i + 1] != '^') return false;
+    auto cmdIndex = i + 2;
+    auto cmd = text[cmdIndex];
+    if (cmd == 'r') {
+        color = baseColor;
+        shake = false;
+        wave = false;
+        rainbow = false;
+        i += 3;
+        return true;
+    }
+    if (cmd == 'c') {
+        if (cmdIndex + 1 >= text.length) return false;
+        auto hex = text[cmdIndex + 1];
+        uint value = 0;
+        if (hex >= '0' && hex <= '9') value = cast(uint) (hex - '0');
+        else if (hex >= 'a' && hex <= 'f') value = cast(uint) (hex - 'a' + 10);
+        else if (hex >= 'A' && hex <= 'F') value = cast(uint) (hex - 'A' + 10);
+        else return false;
+        color = toRgb(_engineState.textCodePalette[value]);
+        i += 4;
+        return true;
+    }
+    if (cmd == 's' || cmd == 'w' || cmd == 'n') {
+        if (cmdIndex + 1 >= text.length) return false;
+        auto mode = text[cmdIndex + 1];
+        if (mode != '0' && mode != '1') return false;
+        auto on = mode == '1';
+        if (cmd == 's') shake = on;
+        if (cmd == 'w') wave = on;
+        if (cmd == 'n') rainbow = on;
+        i += 4;
+        return true;
+    }
+    return false;
+}
+
 /// Returns the size of the text.
 @trusted
 Vec2 measureTextSize(FontId font, IStr text, DrawOptions options = DrawOptions(), TextOptions extra = TextOptions()) {
     if (!font.isValid) return Vec2();
 
-    auto lineCodepointCount = 0;
-    auto lineMaxCodepointCount = 0;
+    auto color = options.color;
+    auto shake = false;
+    auto wave = false;
+    auto rainbow = false;
     auto textWidth = 0;
     auto textMaxWidth = 0;
     auto textHeight = font.size;
-    auto textCodepointIndex = 0;
-    while (textCodepointIndex < text.length) {
-        lineCodepointCount += 1;
-        auto codepoint = decodeCodepoint(text, textCodepointIndex);
-        auto glyphInfo = font.glyphInfo(codepoint.value);
-        if (codepoint.value != '\n') {
-            if (glyphInfo.advanceX) {
-                textWidth += glyphInfo.advanceX + font.runeSpacing;
-            } else {
-                textWidth += glyphInfo.rect.w + glyphInfo.offset.x + font.runeSpacing;
-            }
-        } else {
+    Sz i = 0;
+    while (i < text.length) {
+        if (_parseTextCode(text, i, color, shake, wave, rainbow, options.color)) continue;
+        auto codepoint = decodeCodepoint(text, i);
+        if (codepoint.value == '\n') {
             if (textMaxWidth < textWidth) textMaxWidth = textWidth;
-            lineCodepointCount = 0;
             textWidth = 0;
             textHeight += font.lineSpacing;
+        } else {
+            auto glyphInfo = font.glyphInfo(codepoint.value);
+            textWidth += glyphInfo.advanceX ? glyphInfo.advanceX + font.runeSpacing : glyphInfo.rect.w + glyphInfo.offset.x + font.runeSpacing;
         }
-        if (lineMaxCodepointCount < lineCodepointCount) lineMaxCodepointCount = lineCodepointCount;
-        textCodepointIndex += codepoint.size;
+        i += codepoint.size;
     }
     if (textMaxWidth < textWidth) textMaxWidth = textWidth;
     if (textMaxWidth < extra.alignmentWidth) textMaxWidth = extra.alignmentWidth;
@@ -2187,126 +2240,134 @@ Vec2 drawRune(dchar rune, Vec2 position, DrawOptions options = DrawOptions()) {
 /// Draws text with the given font at the given position using the provided draw options.
 @trusted
 Vec2 drawText(FontId font, IStr text, Vec2 position, DrawOptions options = DrawOptions(), TextOptions extra = TextOptions()) {
-    static FixedList!(IStr, 512)  linesBuffer = void;
-    static FixedList!(short, 512) linesWidthBuffer = void;
-
     if (!font.isValid) {
         if (isInvalidFontVisible) font = engineFont;
         else return Vec2();
     }
 
-    // NOTE: Text drawing needs to go over the text 3 times. This can be made into 2 times in the future if needed by copy-pasting the measureTextSize inside this function.
-    auto result = Vec2();
-    linesBuffer.clear();
-    linesWidthBuffer.clear();
-    // Get some info about the text.
-    auto textCodepointCount = 0;
-    auto textMaxLineWidth = 0;
-    auto textHeight = font.size;
-    {
-        auto lineCodepointIndex = 0;
-        auto textCodepointIndex = 0;
-        while (textCodepointIndex < text.length) {
-            textCodepointCount += 1;
-            auto codepoint = decodeCodepoint(text, textCodepointIndex);
-            if (codepoint.value == '\n' || textCodepointIndex == text.length - codepoint.size) {
-                linesBuffer.append(text[lineCodepointIndex .. textCodepointIndex + (codepoint.value != '\n')]);
-                linesWidthBuffer.push(cast(ushort) (measureTextSize(font, linesBuffer[$ - 1]).x));
-                if (textMaxLineWidth < linesWidthBuffer[$ - 1]) textMaxLineWidth = linesWidthBuffer[$ - 1];
-                if (codepoint.value == '\n') textHeight += font.lineSpacing;
-                lineCodepointIndex = cast(ushort) (textCodepointIndex + 1);
-            }
-            textCodepointIndex += codepoint.size;
-        }
-        if (textMaxLineWidth < extra.alignmentWidth) textMaxLineWidth = extra.alignmentWidth;
-    }
-    result.x = textMaxLineWidth; // I kinda hate the names lol.
-    result.y = textHeight;
+    auto drawSize = measureTextSize(font, text, DrawOptions(Vec2(1.0f)), extra);
+    auto origin = Rect(drawSize).origin(options.hook);
 
-    // Prepare the the text for drawing.
-    auto origin = Rect(textMaxLineWidth, textHeight).origin(options.hook);
     bk.pushMatrix();
-    if (isPixelSnapped) {
-        bk.matrixTranslate(floor(position.x), floor(position.y), 0.0f);
-    } else {
-        bk.matrixTranslate(position.x, position.y, 0.0f);
-    }
+    if (isPixelSnapped) bk.matrixTranslate(floor(position.x), floor(position.y), 0.0f);
+    else bk.matrixTranslate(position.x, position.y, 0.0f);
     bk.matrixRotate(options.rotation, 0.0f, 0.0f, 1.0f);
     bk.matrixScale(options.scale.x, options.scale.y, 1.0f);
     bk.matrixTranslate(floor(-origin.x), floor(-origin.y), 0.0f);
-    // Draw the text.
-    auto drawMaxCodepointCount = extra.visibilityCount ? extra.visibilityCount : textCodepointCount * extra.visibilityRatio;
-    auto drawCodepointCounter = 0;
-    auto textOffsetY = 0;
-    foreach (i, line; linesBuffer) {
-        auto lineCodepointIndex = 0;
-        // Find the initial x offset for the text.
-        auto textOffsetX = 0;
-        if (extra.isRightToLeft) {
-            final switch (extra.alignment) {
-                case Alignment.left: textOffsetX = linesWidthBuffer[i]; break;
-                case Alignment.center: textOffsetX = textMaxLineWidth / 2 + linesWidthBuffer[i] / 2; break;
-                case Alignment.right: textOffsetX = textMaxLineWidth; break;
-            }
-        } else {
-            final switch (extra.alignment) {
-                case Alignment.left: break;
-                case Alignment.center: textOffsetX = textMaxLineWidth / 2 - linesWidthBuffer[i] / 2; break;
-                case Alignment.right: textOffsetX = textMaxLineWidth - linesWidthBuffer[i]; break;
-            }
-        }
-        // Go over the characters and draw them.
-        if (extra.isRightToLeft) {
-            lineCodepointIndex = cast(int) line.length;
-            while (lineCodepointIndex > 0) {
-                if (drawCodepointCounter >= drawMaxCodepointCount) break;
-                auto codepoint = decodeCodepointBefore(line, lineCodepointIndex);
-                auto glyphInfo = font.glyphInfo(codepoint.value);
-                if (lineCodepointIndex == line.length) {
-                    if (glyphInfo.advanceX) {
-                        textOffsetX -= glyphInfo.advanceX + font.runeSpacing;
-                    } else {
-                        textOffsetX -= glyphInfo.rect.w + font.runeSpacing;
-                    }
-                } else {
-                    auto nextCodepoint = decodeCodepointBefore(line, lineCodepointIndex);
-                    auto nextRightToLeftGlyphInfo = font.glyphInfo(nextCodepoint.value);
-                    if (nextRightToLeftGlyphInfo.advanceX) {
-                        textOffsetX -= nextRightToLeftGlyphInfo.advanceX + font.runeSpacing;
-                    } else {
-                        textOffsetX -= nextRightToLeftGlyphInfo.rect.w + font.runeSpacing;
-                    }
-                }
-                if (codepoint.value != ' ' && codepoint.value != '\t') {
-                    bk.drawRune(font.data, codepoint.value, Vec2(textOffsetX, textOffsetY), options.color);
-                }
-                drawCodepointCounter += 1;
-                lineCodepointIndex -= codepoint.size;
-            }
-            drawCodepointCounter += 1;
-            textOffsetY += font.lineSpacing;
-        } else {
-            while (lineCodepointIndex < line.length) {
-                if (drawCodepointCounter >= drawMaxCodepointCount) break;
-                auto codepoint = decodeCodepoint(line, lineCodepointIndex);
-                auto glyphInfo = font.glyphInfo(codepoint.value);
-                if (codepoint.value != ' ' && codepoint.value != '\t') {
-                    bk.drawRune(font.data, codepoint.value, Vec2(textOffsetX, textOffsetY), options.color);
-                }
-                if (glyphInfo.advanceX) {
-                    textOffsetX += glyphInfo.advanceX + font.runeSpacing;
-                } else {
-                    textOffsetX += glyphInfo.rect.w + font.runeSpacing;
-                }
-                drawCodepointCounter += 1;
-                lineCodepointIndex += codepoint.size;
-            }
-            drawCodepointCounter += 1;
-            textOffsetY += font.lineSpacing;
-        }
+
+    auto textColor = options.color;
+    auto shake = false;
+    auto wave = false;
+    auto rainbow = false;
+    auto totalVisibleCodepoints = cast(Sz) 0;
+    Sz i = 0;
+    while (i < text.length) {
+        if (_parseTextCode(text, i, textColor, shake, wave, rainbow, options.color)) continue;
+        auto cp = decodeCodepoint(text, i);
+        if (cp.value != '\n') totalVisibleCodepoints += 1;
+        i += cp.size;
     }
+    auto maxVisibleCodepointCount = extra.visibilityCount ? cast(Sz) extra.visibilityCount : cast(Sz) (totalVisibleCodepoints * extra.visibilityRatio);
+
+    textColor = options.color;
+    shake = false;
+    wave = false;
+    rainbow = false;
+    auto visibleCodepointCount = cast(Sz) 0;
+    auto lineStart = cast(Sz) 0;
+    auto textOffsetY = 0.0f;
+
+    void drawLine(IStr line) {
+        auto lineWidth = 0;
+        auto lineColor = textColor;
+        auto lineShake = shake;
+        auto lineWave = wave;
+        auto lineRainbow = rainbow;
+        Sz lineIndex = 0;
+        while (lineIndex < line.length) {
+            if (_parseTextCode(line, lineIndex, lineColor, lineShake, lineWave, lineRainbow, options.color)) continue;
+            auto cp = decodeCodepoint(line, lineIndex);
+            auto glyphInfo = font.glyphInfo(cp.value);
+            lineWidth += glyphInfo.advanceX ? glyphInfo.advanceX + font.runeSpacing : glyphInfo.rect.w + glyphInfo.offset.x + font.runeSpacing;
+            lineIndex += cp.size;
+        }
+
+        auto textOffsetX = 0.0f;
+        auto alignmentWidth = cast(float) (extra.alignmentWidth > drawSize.x ? extra.alignmentWidth : cast(int) drawSize.x);
+        final switch (extra.alignment) {
+            case Alignment.left: break;
+            case Alignment.center: textOffsetX = alignmentWidth * 0.5f - lineWidth * 0.5f; break;
+            case Alignment.right: textOffsetX = alignmentWidth - lineWidth; break;
+        }
+
+        if (extra.isRightToLeft) {
+            Sz j = line.length;
+            while (j > 0) {
+                if (visibleCodepointCount >= maxVisibleCodepointCount) break;
+                auto cp = decodeCodepointBefore(line, j);
+                auto glyphInfo = font.glyphInfo(cp.value);
+                auto advance = glyphInfo.advanceX ? glyphInfo.advanceX + font.runeSpacing : glyphInfo.rect.w + glyphInfo.offset.x + font.runeSpacing;
+                textOffsetX -= advance;
+                auto drawColor = rainbow ? Rgba(
+                    cast(ubyte) (128 + 127 * sin((elapsedTime * 260.0 + visibleCodepointCount * 34.0) * 0.0174532925f)),
+                    cast(ubyte) (128 + 127 * sin((elapsedTime * 260.0 + visibleCodepointCount * 34.0 + 120.0f) * 0.0174532925f)),
+                    cast(ubyte) (128 + 127 * sin((elapsedTime * 260.0 + visibleCodepointCount * 34.0 + 240.0f) * 0.0174532925f)),
+                    255,
+                ) : textColor;
+                auto drawOffset = Vec2();
+                auto t = cast(float) elapsedTime;
+                if (shake) {
+                    drawOffset.x += sin(t * 28.0f + visibleCodepointCount * 7.0f) * 1.0f;
+                    drawOffset.y += cos(t * 24.0f + visibleCodepointCount * 9.0f) * 1.0f;
+                }
+                if (wave) drawOffset.y += sin(t * 8.0f + visibleCodepointCount * 0.7f) * 2.0f;
+                if (cp.value != ' ' && cp.value != '\t') bk.drawRune(font.data, cp.value, Vec2(textOffsetX, textOffsetY) + drawOffset, drawColor);
+                visibleCodepointCount += 1;
+                j -= cp.size;
+            }
+        } else {
+            lineIndex = 0;
+            while (lineIndex < line.length) {
+                if (_parseTextCode(line, lineIndex, textColor, shake, wave, rainbow, options.color)) continue;
+                auto cp = decodeCodepoint(line, lineIndex);
+                if (visibleCodepointCount < maxVisibleCodepointCount) {
+                    auto glyphInfo = font.glyphInfo(cp.value);
+                    auto drawColor = rainbow ? Rgba(
+                        cast(ubyte) (128 + 127 * sin((elapsedTime * 260.0 + visibleCodepointCount * 34.0) * 0.0174532925f)),
+                        cast(ubyte) (128 + 127 * sin((elapsedTime * 260.0 + visibleCodepointCount * 34.0 + 120.0f) * 0.0174532925f)),
+                        cast(ubyte) (128 + 127 * sin((elapsedTime * 260.0 + visibleCodepointCount * 34.0 + 240.0f) * 0.0174532925f)),
+                        255,
+                    ) : textColor;
+                    auto drawOffset = Vec2();
+                    auto t = cast(float) elapsedTime;
+                    if (shake) {
+                        drawOffset.x += sin(t * 28.0f + visibleCodepointCount * 7.0f) * 1.0f;
+                        drawOffset.y += cos(t * 24.0f + visibleCodepointCount * 9.0f) * 1.0f;
+                    }
+                    if (wave) drawOffset.y += sin(t * 8.0f + visibleCodepointCount * 0.7f) * 2.0f;
+                    if (cp.value != ' ' && cp.value != '\t') bk.drawRune(font.data, cp.value, Vec2(textOffsetX, textOffsetY) + drawOffset, drawColor);
+                    textOffsetX += glyphInfo.advanceX ? glyphInfo.advanceX + font.runeSpacing : glyphInfo.rect.w + glyphInfo.offset.x + font.runeSpacing;
+                    visibleCodepointCount += 1;
+                }
+                lineIndex += cp.size;
+            }
+        }
+        textOffsetY += font.lineSpacing;
+    }
+
+    Sz textIndex = 0;
+    while (textIndex < text.length) {
+        auto cp = decodeCodepoint(text, textIndex);
+        if (cp.value == '\n') {
+            drawLine(text[lineStart .. textIndex]);
+            lineStart = textIndex + cp.size;
+        }
+        textIndex += cp.size;
+    }
+    drawLine(text[lineStart .. $]);
+
     bk.popMatrix();
-    return result;
+    return Vec2(drawSize.x * options.scale.x, drawSize.y * options.scale.y).floor();
 }
 
 /// Draws text with the default font at the given position with the provided draw options.
