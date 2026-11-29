@@ -1,5 +1,9 @@
 # Parin
 
+[![DUB](https://img.shields.io/dub/v/parin)](https://code.dlang.org/packages/parin)
+[![License](https://img.shields.io/github/license/Kapendev/parin)](LICENSE)
+[![Docs](https://img.shields.io/badge/docs-dlang.uk%2Fparin-blue)](https://dlang.uk/parin/index.html)
+
 A delightfully simple 2D game engine for the [D programming language](https://dlang.org/).
 It's easy to set up, hackable, and comes with the essentials built in.
 
@@ -14,7 +18,7 @@ Its main ideas are:
 - **Code-driven design**: No engine-mandated architecture, so gameplay code can be structured however fits the game.
 - **Flexible abstraction**: Garbage collection is available for convenience, with the option to drop to manual management or avoid it entirely.
 - **Modular foundation**: Most of Parin is built on [Joka](https://github.com/Kapendev/joka), a portable utility library that can be used on its own (see this [raylib example](https://kapendev.itch.io/k-merge-with-me)).
-- **Batteries included**: Sensible defaults for common needs (animation helpers, path finding, screen shake, etc.).
+- **Batteries included**: Sensible defaults for common needs ([animation helpers](examples/basics/_012_sprite.d), [path finding](examples/basics/_028_path_finding.d), [screen shake](examples/basics/_029_camera_shake.d), etc.).
 
 Basic code example:
 
@@ -34,12 +38,12 @@ mixin runDemo!hello;
 
 Major features:
 
-- Pixel-perfect physics engine
-- Flexible dialogue system
-- Atlas-based animation library
-- Efficient tile map structures
-- Simple UI library (WIP)
-- Includes extras like Box2D, Steamworks, ENet, and microui
+- [Pixel-perfect physics engine](examples/basics/_008_platformer.d)
+- [Flexible dialogue system](examples/basics/_017_story.d)
+- [Atlas-based animation library](examples/basics/_012_sprite.d)
+- [Efficient tile map structures](examples/basics/_011_map.d)
+- [Simple UI library](examples/basics/_023_ui.d) (WIP)
+- Includes bindings/addons for [Steamworks](source/parin/bindings/steam.d), [ENet](source/parin/bindings/enet.d), and [microui](source/parin/addons/microui.d)
 
 ## Quick Start
 
@@ -52,12 +56,13 @@ dub run
 ```
 
 If everything is set up correctly, a window will appear showing a simple message.
+`dub init -t parin` also runs `parin:setup`, which copies the needed template/vendor files into the project.
 
 Available starting templates:
 
 ```sh
-dub init -t parin -- basic
-dub init -t parin -- entity
+dub init -t parin -- basic   # Minimal ready/update/finish app
+dub init -t parin -- entity  # Union-based entity template
 ```
 
 ### Install Without DUB
@@ -65,7 +70,7 @@ dub init -t parin -- entity
 The [scripts](scripts/) folder contains several scripts for using Parin without DUB.
 Create a new folder and run the following to set up a new project.
 
-Prepare the folder:
+Prepare the folder (`prepare` copies the template and vendor files):
 
 ```sh
 git clone --depth 1 https://github.com/Kapendev/parin parin_package
@@ -73,13 +78,11 @@ git clone --depth 1 https://github.com/Kapendev/parin parin_package
 # Or: .\parin_package\scripts\prepare.bat
 ```
 
-Run the project:
+Run the project (`run` builds and runs it; extra args select compiler/platform, e.g. `ldc2 macos` or `opend`):
 
 ```sh
 ./parin_package/scripts/run
 # Or: .\parin_package\scripts\run.bat
-# Or: ./parin_package/scripts/run ldc2 macos
-# Or: ./parin_package/scripts/run opend
 ```
 
 ### Required Libraries on Linux
@@ -204,12 +207,12 @@ No. However, there are examples of how to build them using the `Union` type in t
 
 ### Does Parin have a scripting language?
 
-No. The following projects might be useful:
+No general-purpose scripting language. Parin includes [rin](packages/rin) for dialogue scripts.
+The following projects might also be useful:
 
 - [wren-port](https://github.com/AuburnSounds/wren-port): A port of the Wren programming language to D.
 - [arsd.script](https://arsd-official.dpldocs.info/arsd.script.html): The language is based on a hybrid of D and Javascript.
 - [bindbc-lua](https://github.com/BindBC/bindbc-lua): Static & dynamic D bindings to the C API of Lua.
-- [rin](packages/rin): Parin's dialogue script language.
 
 ### Any other libraries that I can use?
 
