@@ -2335,13 +2335,13 @@ Vec2 drawText(FontId font, IStr text, Vec2 position, DrawOptions options = DrawO
                 auto advance = glyphInfo.advanceX ? glyphInfo.advanceX + font.runeSpacing : glyphInfo.rect.w + glyphInfo.offset.x + font.runeSpacing;
                 textOffsetX -= advance;
                 auto drawColor = rainbow ? Rgba(
-                    cast(ubyte) (128 + 127 * sin((elapsedTime * 260.0 + visibleCodepointCount * 34.0) * 0.0174532925f)),
-                    cast(ubyte) (128 + 127 * sin((elapsedTime * 260.0 + visibleCodepointCount * 34.0 + 120.0f) * 0.0174532925f)),
-                    cast(ubyte) (128 + 127 * sin((elapsedTime * 260.0 + visibleCodepointCount * 34.0 + 240.0f) * 0.0174532925f)),
+                    cast(ubyte) (128 + 127 * sin((elapsedTickTime * 260.0 + visibleCodepointCount * 34.0) * 0.0174532925f)),
+                    cast(ubyte) (128 + 127 * sin((elapsedTickTime * 260.0 + visibleCodepointCount * 34.0 + 120.0f) * 0.0174532925f)),
+                    cast(ubyte) (128 + 127 * sin((elapsedTickTime * 260.0 + visibleCodepointCount * 34.0 + 240.0f) * 0.0174532925f)),
                     255,
                 ) : textColor;
                 auto drawOffset = Vec2();
-                auto t = cast(float) elapsedTime;
+                auto t = cast(float) elapsedTickTime;
                 if (shake) {
                     drawOffset.x += sin(t * 28.0f + visibleCodepointCount * 7.0f) * 1.0f * _engineState.textCodeShakeStrength;
                     drawOffset.y += cos(t * 24.0f + visibleCodepointCount * 9.0f) * 1.0f * _engineState.textCodeShakeStrength;
@@ -2359,13 +2359,13 @@ Vec2 drawText(FontId font, IStr text, Vec2 position, DrawOptions options = DrawO
                 if (visibleCodepointCount < maxVisibleCodepointCount) {
                     auto glyphInfo = font.glyphInfo(cp.value);
                     auto drawColor = rainbow ? Rgba(
-                        cast(ubyte) (128 + 127 * sin((elapsedTime * 260.0 + visibleCodepointCount * 34.0) * 0.0174532925f)),
-                        cast(ubyte) (128 + 127 * sin((elapsedTime * 260.0 + visibleCodepointCount * 34.0 + 120.0f) * 0.0174532925f)),
-                        cast(ubyte) (128 + 127 * sin((elapsedTime * 260.0 + visibleCodepointCount * 34.0 + 240.0f) * 0.0174532925f)),
+                        cast(ubyte) (128 + 127 * sin((elapsedTickTime * 260.0 + visibleCodepointCount * 34.0) * 0.0174532925f)),
+                        cast(ubyte) (128 + 127 * sin((elapsedTickTime * 260.0 + visibleCodepointCount * 34.0 + 120.0f) * 0.0174532925f)),
+                        cast(ubyte) (128 + 127 * sin((elapsedTickTime * 260.0 + visibleCodepointCount * 34.0 + 240.0f) * 0.0174532925f)),
                         255,
                     ) : textColor;
                     auto drawOffset = Vec2();
-                    auto t = cast(float) elapsedTime;
+                    auto t = cast(float) elapsedTickTime;
                     if (shake) {
                         drawOffset.x += sin(t * 28.0f + visibleCodepointCount * 7.0f) * 1.0f * _engineState.textCodeShakeStrength;
                         drawOffset.y += cos(t * 24.0f + visibleCodepointCount * 9.0f) * 1.0f * _engineState.textCodeShakeStrength;

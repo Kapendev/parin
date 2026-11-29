@@ -34,7 +34,7 @@ bool update(float dt) {
     // Other useful things.
     drawText("\\^c7Multi-line:\n\\^c8line 1\n\\^cc\\^w1line 2 wave\\^r\n\\^cb\\^n1line 3 rainbow\\^r", Vec2(8, 104));
 
-    auto visible = cast(ushort) (fmod(elapsedTime * 10.0f, 36.0f));
+    auto visible = cast(ushort) (fmod(elapsedTickTime * 10.0f, 36.0f));
     auto typeExtra = TextOptions();
     typeExtra.visibilityCount = visible;
     drawText(`Typewriter: \^c8Hello \^cbworld\^r!`, Vec2(8, 156), DrawOptions(), typeExtra);
