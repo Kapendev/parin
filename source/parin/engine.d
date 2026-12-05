@@ -41,6 +41,28 @@ enum engineFontSmall = FontId(ResourceId(2));
 /// The engine viewport identifier.
 enum engineViewport = ViewportId(ResourceId(1));
 
+/// The engine's version ID. Search `PHP_VERSION_ID` on DuckDuckGo for more information about how it works.
+enum engineVersionId = 0 * 10000 + 2 * 100 + 5;
+/// The engine CLI prefix.
+enum engineCliPrefix = "-parin=";
+/// The engine CLI argument separator.
+enum engineCliArgSep = "+";
+/// The engine CLI argument equals symbol.
+enum engineCliArgEqualsSymbol = ":";
+/// The engine CLI arguments struct.
+enum engineCliArgsStructStr = `struct EngineCliArgs {
+    bool  help;        // Prints every argument type that exists.
+    bool  ver;         // Prints the version of Parin that is used.
+    bool  debugMode;   // Starts a project in debug mode.
+    bool  largeWindow; // Opens a window that is 2X larger.
+    bool  vsyncOff;    // Disables VSync.
+    bool  vsyncOn;     // Enables VSync.
+    int   fps;         // Sets the max FPS.
+    string assetsPath; // Sets the assets path.
+}`;
+// We use a string instead of a struct because of the help argument.
+mixin(engineCliArgsStructStr);
+
 /// The default window title.
 enum defaultEngineTitle = "Parin";
 /// The default window width.
@@ -662,48 +684,46 @@ void openWindow(int width, int height, const(IStr)[] args, IStr title = defaultE
     _engineState = cast(EngineState*) jokaMalloc(EngineState.sizeof);
     *_engineState = EngineState.init;
     _engineState.depthSortData = DepthSortData(32768); // NOTE: MAGIC NUMBER LOL.
+    _engineState.tasks.push(Task());
+    _engineState.arena.ready(defaultEngineArenaCapacity);
+    if (args.length) _engineState.assetsPath.append(pathConcat(args[0].pathDirName, "assets"));
 
-    if (args.length) {
-        _engineState.assetsPath.append(pathConcat(args[0].pathDirName, "assets"));
-
-        static struct EngineArgFlags {
-            bool vsyncOff;    // Disables VSync.
-            bool vsyncOn;     // Enables VSync.
-            bool debugMode;   // Starts a project in debug mode.
-            bool largeWindow; // Opens a window that is 2X larger.
-        }
-
-        enum argPrefix = "-parin=";
-        enum argSep    = "+";
-
-        auto argFlags = EngineArgFlags();
-        foreach (arg; args) {
-            _engineState.envArgsBuffer.append(arg);
-            if (arg.startsWith(argPrefix)) {
-                auto parts = arg[argPrefix.length .. $].split(argSep);
-                foreach (part; parts) {
-                    static foreach (i, member; argFlags.tupleof) {
-                        if (part == member.stringof) argFlags.tupleof[i] = true;
+    auto engineCliArgs = EngineCliArgs(fps: defaultEngineFpsMax);
+    foreach (arg; args) {
+        _engineState.envArgsBuffer.append(arg);
+        if (arg.startsWith(engineCliPrefix)) {
+            auto tempArgs = arg[engineCliPrefix.length .. $].split(engineCliArgSep);
+            foreach (tempArg; tempArgs) {
+                static foreach (i, member; engineCliArgs.tupleof) {
+                    if (tempArg.startsWith(member.stringof)) {
+                        static if (is(typeof(engineCliArgs.tupleof[i]) == bool)) {
+                            engineCliArgs.tupleof[i] = true;
+                        } else static if (is(typeof(engineCliArgs.tupleof[i]) == int)) {
+                            engineCliArgs.tupleof[i] = cast(int) tempArg[tempArg.findEnd(engineCliArgEqualsSymbol) + 1 .. $].toSigned().getOr();
+                        } else static if (is(typeof(engineCliArgs.tupleof[i]) == string)) {
+                            engineCliArgs.tupleof[i] = cast(string) tempArg[tempArg.findEnd(engineCliArgEqualsSymbol) + 1 .. $];
+                        }
                     }
                 }
             }
         }
-        if (argFlags.vsyncOff)    vsyncOff = true;
-        if (argFlags.vsyncOn)     vsyncOff = false;
-        if (argFlags.debugMode)   setIsDebugMode(true);
-        if (argFlags.largeWindow) { width *= 2; height *= 2; }
     }
 
-    bk.openWindow(width, height, title, !vsyncOff, defaultEngineFpsMax, defaultEngineWindowMinWidth, defaultEngineWindowMinHeight);
-    _engineState.tasks.push(Task());
-    _engineState.arena.ready(defaultEngineArenaCapacity);
-    _engineState.viewport.data = loadViewport(0, 0, defaultEngineWindowBackgroundColor);
-    if (vsyncOff) setFpsMax(0);
+    if (engineCliArgs.ver)         println("Version: ", engineVersionId);
+    if (engineCliArgs.help)        println(engineCliArgsStructStr);
+    if (engineCliArgs.debugMode)   setIsDebugMode(true);
+    if (engineCliArgs.largeWindow) { width *= 2; height *= 2; }
+    if (engineCliArgs.vsyncOff)    vsyncOff = true;
+    if (engineCliArgs.vsyncOn)     vsyncOff = false;
+    if (engineCliArgs.assetsPath)  setAssetsPath(engineCliArgs.assetsPath);
 
+    bk.openWindow(width, height, title, !vsyncOff, defaultEngineFpsMax, defaultEngineWindowMinWidth, defaultEngineWindowMinHeight);
     loadTexture(cast(const(ubyte)[]) import("parin_monogram.png")).loadFont(6, 12);
     loadTexture(cast(const(ubyte)[]) import("parin_minigram.png")).loadFont(3, 6);
     engineFontSmall.setRuneSpacing(1); // NOTE: Could maybe be part of `loadFont`.
     engineFontSmall.setLineSpacing(9); // NOTE: Could maybe be part of `loadFont`.
+    _engineState.viewport.data = loadViewport(0, 0, defaultEngineWindowBackgroundColor);
+    setFpsMax(engineCliArgs.fps);
 }
 
 /// Opens the window with the given information using C strings.
@@ -812,8 +832,8 @@ void updateWindow(UpdateFunc updateFunc, CallFunc readyFunc = null, CallFunc fin
     _engineState = null;
     bk.closeWindow();
 
-    version (D_BetterC) {} else {
-        if (isLogging) printf(memoryTrackingInfo);
+    static if (isTrackingMemory) {
+        if (isLogging && _memoryTrackingState.table.length) printf(memoryTrackingInfo);
     }
 }
 
@@ -1383,7 +1403,7 @@ int fpsMax() {
 
 /// Sets the maximum frames per second (FPS).
 void setFpsMax(int value) {
-    bk.setFpsMax(value);
+    bk.setFpsMax(value > 0 ? value : 0);
 }
 
 /// Returns the vertical synchronization (VSync) state.

@@ -707,19 +707,25 @@ mixin runGame!(ready, update, null);
 ## CLI Flags
 
 Every project by default can accept predefined CLI flags that toggle engine features on and off, or modify their behavior.
-For example, `vsync` can be disabled by passing the  `-parin=vsyncOff` argument.
-The `+` character can be used to include multiple flags in one argument: `-parin=vsyncOff+debugMode`.
+For example, `vsync` can be disabled by passing the `-parin=vsyncOff` argument.
+The `+` character can be used to include multiple flags in one argument: `-parin=vsyncOff+debugMode+fps:0`.
+Value flags use `:`: `-parin=fps:144+assetsPath:../folder`.
 
 Below is a list of all the available flags:
 
 ```d
-struct EngineArgFlags {
-    bool vsyncOff;    // Disables VSync.
-    bool vsyncOn;     // Enables VSync.
-    bool debugMode;   // Starts a project in debug mode.
-    bool largeWindow; // Opens a window that is 2X larger.
+struct EngineCliArgs {
+    bool  help;        // Prints every argument type that exists.
+    bool  ver;         // Prints the version of Parin that is used.
+    bool  debugMode;   // Starts a project in debug mode.
+    bool  largeWindow; // Opens a window that is 2X larger.
+    bool  vsyncOff;    // Disables VSync.
+    bool  vsyncOn;     // Enables VSync.
+    int   fps;         // Sets the max FPS.
+    string assetsPath; // Sets the assets path.
 }
 
-enum argPrefix = "-parin=";
-enum argSep    = "+";
+enum engineCliPrefix = "-parin=";
+enum engineCliArgSep = "+";
+enum engineCliArgEqualsSymbol = ":";
 ```
