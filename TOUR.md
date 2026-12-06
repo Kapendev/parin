@@ -134,12 +134,13 @@ Parin consists of the following modules:
 
 - `parin.engine`: Core engine functionality
 - `parin.types`: Core engine types
+- `parin.juice`: Game feel helpers
 - `parin.addons`: Single-file D libraries that extend Parin
 - `parin.backend`: Platform dependent code
 - `parin.bindings`: Bindings to primarily C libraries
 - `parin.joka`: [Joka](https://github.com/Kapendev/joka) library
 
-The `import parin` statement in the first example is a convenience module that publicly imports `parin.engine`.
+The `import parin` statement in the first example is a convenience module that publicly imports `parin.engine` and `parin.juice`.
 
 ## Input
 

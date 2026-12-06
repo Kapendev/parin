@@ -321,29 +321,29 @@ struct GVec2(T) {
     }
 
     pragma(inline, true) {
-        This opBinary(IStr op)(This rhs) {
+        This opBinary(string op)(This rhs) {
             return mixin(
                 "This(cast(T)(x", op, "rhs.x),cast(T)(y", op, "rhs.y))"
             );
         }
 
-        This opBinary(IStr op)(T rhs) {
+        This opBinary(string op)(T rhs) {
             return opBinary!op(This(rhs));
         }
 
-        This opBinaryRight(IStr op)(T lhs) {
+        This opBinaryRight(string op)(T lhs) {
             return This(lhs).opBinary!op(this);
         }
 
-        This opUnary(IStr op : "-")() {
+        This opUnary(string op : "-")() {
             return opBinary!"*"(-1);
         }
 
-        void opOpAssign(IStr op)(This rhs) {
+        void opOpAssign(string op)(This rhs) {
             this = opBinary!op(rhs);
         }
 
-        void opOpAssign(IStr op)(T rhs) {
+        void opOpAssign(string op)(T rhs) {
             return opOpAssign!op(This(rhs));
         }
     }
@@ -499,29 +499,29 @@ struct GVec3(T) {
     }
 
     pragma(inline, true) {
-        This opBinary(IStr op)(This rhs) {
+        This opBinary(string op)(This rhs) {
             return mixin(
                 "This(cast(T)(x", op, "rhs.x),cast(T)(y", op, "rhs.y),cast(T)(z", op, "rhs.z))"
             );
         }
 
-        This opBinary(IStr op)(T rhs) {
+        This opBinary(string op)(T rhs) {
             return opBinary!op(This(rhs));
         }
 
-        This opBinaryRight(IStr op)(T lhs) {
+        This opBinaryRight(string op)(T lhs) {
             return This(lhs).opBinary!op(this);
         }
 
-        This opUnary(IStr op : "-")() {
+        This opUnary(string op : "-")() {
             return opBinary!"*"(-1);
         }
 
-        void opOpAssign(IStr op)(This rhs) {
+        void opOpAssign(string op)(This rhs) {
             this = opBinary!op(rhs);
         }
 
-        void opOpAssign(IStr op)(T rhs) {
+        void opOpAssign(string op)(T rhs) {
             return opOpAssign!op(This(rhs));
         }
     }
@@ -683,29 +683,29 @@ struct GVec4(T) {
     }
 
     pragma(inline, true) {
-        This opBinary(IStr op)(This rhs) {
+        This opBinary(string op)(This rhs) {
             return mixin(
                 "This(cast(T)(x", op, "rhs.x),cast(T)(y", op, "rhs.y),cast(T)(z", op, "rhs.z),cast(T)(w", op, "rhs.w))"
             );
         }
 
-        This opBinary(IStr op)(T rhs) {
+        This opBinary(string op)(T rhs) {
             return opBinary!op(This(rhs));
         }
 
-        This opBinaryRight(IStr op)(T lhs) {
+        This opBinaryRight(string op)(T lhs) {
             return This(lhs).opBinary!op(this);
         }
 
-        This opUnary(IStr op : "-")() {
+        This opUnary(string op : "-")() {
             return opBinary!"*"(-1);
         }
 
-        void opOpAssign(IStr op)(This rhs) {
+        void opOpAssign(string op)(This rhs) {
             this = opBinary!op(rhs);
         }
 
-        void opOpAssign(IStr op)(T rhs) {
+        void opOpAssign(string op)(T rhs) {
             return opOpAssign!op(This(rhs));
         }
     }

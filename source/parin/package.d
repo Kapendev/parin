@@ -9,3 +9,4 @@
 module parin;
 
 public import parin.engine;
+public import parin.juice;

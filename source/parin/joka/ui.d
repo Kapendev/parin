@@ -448,8 +448,7 @@ struct UiContext {
         return ScopedUiFocus(this, keyNavigation, canIgnore);
     }
 
-    static
-    UiLayout _row(IRect area, int areaCount, int spacing, bool fromRight, int infiniteSlice) {
+    static UiLayout _row(IRect area, int areaCount, int spacing, bool fromRight, int infiniteSlice) {
         if (infiniteSlice && !fromRight) {
             auto infiniteArea = area;
             infiniteArea.w = int.max;
@@ -459,18 +458,15 @@ struct UiContext {
         }
     }
 
-    static
-    UiLayout rowItems(IRect area, int count, int spacing, bool fromRight = false) {
+    static UiLayout rowItems(IRect area, int count, int spacing, bool fromRight = false) {
         return _row(area, count, spacing, fromRight, 0);
     }
 
-    static
-    UiLayout rowSlice(IRect area, int slice, int spacing) {
+    static UiLayout rowSlice(IRect area, int slice, int spacing) {
         return _row(area, 0, spacing, false, slice);
     }
 
-    static
-    UiLayout _col(IRect area, int areaCount, int spacing, bool fromBottom, int infiniteSlice) {
+    static UiLayout _col(IRect area, int areaCount, int spacing, bool fromBottom, int infiniteSlice) {
         if (infiniteSlice && !fromBottom) {
             auto infiniteArea = area;
             infiniteArea.h = int.max;
@@ -480,13 +476,11 @@ struct UiContext {
         }
     }
 
-    static
-    UiLayout colItems(IRect area, int count, int spacing, bool fromBottom = false) {
+    static UiLayout colItems(IRect area, int count, int spacing, bool fromBottom = false) {
         return _col(area, count, spacing, fromBottom, 0);
     }
 
-    static
-    UiLayout colSlice(IRect area, int slice, int spacing) {
+    static UiLayout colSlice(IRect area, int slice, int spacing) {
         return _col(area, 0, spacing, false, slice);
     }
 
