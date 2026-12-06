@@ -145,7 +145,9 @@ void openWindow(int width, int height, IStr title, bool vsync, int fpsMax, int w
     rl.SetConfigFlags(rl.FLAG_WINDOW_RESIZABLE | (vsync ? rl.FLAG_VSYNC_HINT : 0));
     rl.SetTraceLogLevel(rl.LOG_ERROR);
     rl.InitWindow(width, height, title.toStrz().getOr());
-    rl.InitAudioDevice();
+    version (ParinNoAudio) {} else {
+        rl.InitAudioDevice();
+    }
     rl.SetExitKey(rl.KEY_NULL);
     rl.SetTargetFPS(fpsMax);
     rl.SetWindowMinSize(windowMinWidth, windowMinHeight);
@@ -210,7 +212,9 @@ void closeWindow() {
     jokaFree(_backendState);
     _backendState = null;
 
-    rl.CloseAudioDevice();
+    version (ParinNoAudio) {} else {
+        rl.CloseAudioDevice();
+    }
     rl.CloseWindow();
 }
 
@@ -298,26 +302,30 @@ Maybe!ResourceId loadViewport(int width, int height, Rgba color, Blend blend) {
 }
 
 Maybe!ResourceId loadSound(IStr path, float volume, float pitch, bool canRepeat, float pitchVariance = 1.0f) {
-    auto resource = RlSound();
-    auto isEmpty = true;
-    if (path.endsWith(".wav")) {
-        auto temp =  rl.LoadSound(path.toStrz().getOr());
-        resource.data = temp;
-        isEmpty = temp.stream.sampleRate == 0;
-    } else {
-        auto temp = rl.LoadMusicStream(path.toStrz().getOr());
-        resource.data = temp;
-        isEmpty = temp.stream.sampleRate == 0;
-    }
-    if (isEmpty) {
+    version (ParinNoAudio) {
         return Maybe!ResourceId(Fault.invalid);
     } else {
-        auto id = _backendState.sounds.push(resource);
-        soundSetVolume(id, volume);
-        soundSetPitch(id, pitch, true);
-        soundSetCanRepeat(id, canRepeat);
-        soundSetPitchVariance(id, pitchVariance);
-        return Maybe!ResourceId(id);
+        auto resource = RlSound();
+        auto isEmpty = true;
+        if (path.endsWith(".wav")) {
+            auto temp =  rl.LoadSound(path.toStrz().getOr());
+            resource.data = temp;
+            isEmpty = temp.stream.sampleRate == 0;
+        } else {
+            auto temp = rl.LoadMusicStream(path.toStrz().getOr());
+            resource.data = temp;
+            isEmpty = temp.stream.sampleRate == 0;
+        }
+        if (isEmpty) {
+            return Maybe!ResourceId(Fault.invalid);
+        } else {
+            auto id = _backendState.sounds.push(resource);
+            soundSetVolume(id, volume);
+            soundSetPitch(id, pitch, true);
+            soundSetCanRepeat(id, canRepeat);
+            soundSetPitchVariance(id, pitchVariance);
+            return Maybe!ResourceId(id);
+        }
     }
 }
 
@@ -507,143 +515,205 @@ void fontFree(ResourceId id) {
 
 pragma(inline, true)
 bool soundIsValid(ResourceId id) {
-    return id.value != 0 && _backendState.sounds.has(id);
+    version (ParinNoAudio) {
+        return false;
+    } else {
+        return id.value != 0 && _backendState.sounds.has(id);
+    }
 }
 
 float soundVolume(ResourceId id) {
-    if (id.value == 0) return 0.0f;
-    auto resource = &_backendState.sounds[id];
-    return resource.volume;
+    version (ParinNoAudio) {
+        return 0.0f;
+    } else {
+        if (id.value == 0) return 0.0f;
+        auto resource = &_backendState.sounds[id];
+        return resource.volume;
+    }
 }
 
 void soundSetVolume(ResourceId id, float value) {
-    if (id.value == 0) return;
-    auto resource = &_backendState.sounds[id];
-    resource.volume = value;
-    if (resource.data.isType!(rl.Sound)) {
-        rl.SetSoundVolume(resource.data.as!(rl.Sound)(), value);
-    } else {
-        rl.SetMusicVolume(resource.data.as!(rl.Music)(), value);
+    version (ParinNoAudio) {} else {
+        if (id.value == 0) return;
+        auto resource = &_backendState.sounds[id];
+        resource.volume = value;
+        if (resource.data.isType!(rl.Sound)) {
+            rl.SetSoundVolume(resource.data.as!(rl.Sound)(), value);
+        } else {
+            rl.SetMusicVolume(resource.data.as!(rl.Music)(), value);
+        }
     }
 }
 
 float soundPan(ResourceId id) {
-    if (id.value == 0) return 0.0f;
-    auto resource = &_backendState.sounds[id];
-    return resource.pan;
+    version (ParinNoAudio) {
+        return 0.0f;
+    } else {
+        if (id.value == 0) return 0.0f;
+        auto resource = &_backendState.sounds[id];
+        return resource.pan;
+    }
 }
 
 void soundSetPan(ResourceId id, float value) {
-    if (id.value == 0) return;
-    auto resource = &_backendState.sounds[id];
-    resource.pan = value;
-    if (resource.data.isType!(rl.Sound)) {
-        rl.SetSoundPan(resource.data.as!(rl.Sound)(), value);
-    } else {
-        rl.SetMusicPan(resource.data.as!(rl.Music)(), value);
+    version (ParinNoAudio) {} else {
+        if (id.value == 0) return;
+        auto resource = &_backendState.sounds[id];
+        resource.pan = value;
+        if (resource.data.isType!(rl.Sound)) {
+            rl.SetSoundPan(resource.data.as!(rl.Sound)(), value);
+        } else {
+            rl.SetMusicPan(resource.data.as!(rl.Music)(), value);
+        }
     }
 }
 
 float soundPitch(ResourceId id) {
-    if (id.value == 0) return 0.0f;
-    auto resource = &_backendState.sounds[id];
-    return resource.pitch;
+    version (ParinNoAudio) {
+        return 0.0f;
+    } else {
+        if (id.value == 0) return 0.0f;
+        auto resource = &_backendState.sounds[id];
+        return resource.pitch;
+    }
 }
 
 void soundSetPitch(ResourceId id, float value, bool canUpdatePitchVarianceBase) {
-    if (id.value == 0) return;
-    auto resource = &_backendState.sounds[id];
-    resource.pitch = value;
-    if (canUpdatePitchVarianceBase) resource.pitchVarianceBase = value;
-    if (resource.data.isType!(rl.Sound)) {
-        rl.SetSoundPitch(resource.data.as!(rl.Sound)(), value);
-    } else {
-        rl.SetMusicPitch(resource.data.as!(rl.Music)(), value);
+    version (ParinNoAudio) {} else {
+        if (id.value == 0) return;
+        auto resource = &_backendState.sounds[id];
+        resource.pitch = value;
+        if (canUpdatePitchVarianceBase) resource.pitchVarianceBase = value;
+        if (resource.data.isType!(rl.Sound)) {
+            rl.SetSoundPitch(resource.data.as!(rl.Sound)(), value);
+        } else {
+            rl.SetMusicPitch(resource.data.as!(rl.Music)(), value);
+        }
     }
 }
 
 float soundPitchVariance(ResourceId id) {
-    if (id.value == 0) return 0.0f;
-    auto resource = &_backendState.sounds[id];
-    return resource.pitchVariance;
+    version (ParinNoAudio) {
+        return 1.0f;
+    } else {
+        if (id.value == 0) return 0.0f;
+        auto resource = &_backendState.sounds[id];
+        return resource.pitchVariance;
+    }
 }
 
 void soundSetPitchVariance(ResourceId id, float value) {
-    if (id.value == 0) return;
-    auto resource = &_backendState.sounds[id];
-    resource.pitchVariance = value;
+    version (ParinNoAudio) {} else {
+        if (id.value == 0) return;
+        auto resource = &_backendState.sounds[id];
+        resource.pitchVariance = value;
+    }
 }
 
 float soundPitchVarianceBase(ResourceId id) {
-    if (id.value == 0) return 0.0f;
-    auto resource = &_backendState.sounds[id];
-    return resource.pitchVarianceBase;
+    version (ParinNoAudio) {
+        return 1.0f;
+    } else {
+        if (id.value == 0) return 0.0f;
+        auto resource = &_backendState.sounds[id];
+        return resource.pitchVarianceBase;
+    }
 }
 
 void soundSetPitchVarianceBase(ResourceId id, float value) {
-    if (id.value == 0) return;
-    auto resource = &_backendState.sounds[id];
-    resource.pitchVarianceBase = value;
+    version (ParinNoAudio) {} else {
+        if (id.value == 0) return;
+        auto resource = &_backendState.sounds[id];
+        resource.pitchVarianceBase = value;
+    }
 }
 
 bool soundCanRepeat(ResourceId id) {
-    if (id.value == 0) return false;
-    auto resource = &_backendState.sounds[id];
-    return resource.canRepeat;
+    version (ParinNoAudio) {
+        return false;
+    } else {
+        if (id.value == 0) return false;
+        auto resource = &_backendState.sounds[id];
+        return resource.canRepeat;
+    }
 }
 
 void soundSetCanRepeat(ResourceId id, bool value) {
-    if (id.value == 0) return;
-    auto resource = &_backendState.sounds[id];
-    resource.canRepeat = value;
+    version (ParinNoAudio) {} else {
+        if (id.value == 0) return;
+        auto resource = &_backendState.sounds[id];
+        resource.canRepeat = value;
+    }
 }
 
 bool soundIsActive(ResourceId id) {
-    if (id.value == 0) return false;
-    auto resource = &_backendState.sounds[id];
-    return resource.isActive;
+    version (ParinNoAudio) {
+        return false;
+    } else {
+        if (id.value == 0) return false;
+        auto resource = &_backendState.sounds[id];
+        return resource.isActive;
+    }
 }
 
 bool soundIsPaused(ResourceId id) {
-    if (id.value == 0) return false;
-    auto resource = &_backendState.sounds[id];
-    return resource.isPaused;
+    version (ParinNoAudio) {
+        return false;
+    } else {
+        if (id.value == 0) return false;
+        auto resource = &_backendState.sounds[id];
+        return resource.isPaused;
+    }
 }
 
 float soundTime(ResourceId id) {
-    if (id.value == 0) return 0.0f;
-    auto resource = &_backendState.sounds[id];
-    if (resource.data.isType!(rl.Sound)) {
+    version (ParinNoAudio) {
         return 0.0f;
     } else {
-        return rl.GetMusicTimePlayed(resource.data.as!(rl.Music)());
+        if (id.value == 0) return 0.0f;
+        auto resource = &_backendState.sounds[id];
+        if (resource.data.isType!(rl.Sound)) {
+            return 0.0f;
+        } else {
+            return rl.GetMusicTimePlayed(resource.data.as!(rl.Music)());
+        }
     }
 }
 
 float soundDuration(ResourceId id) {
-    if (id.value == 0) return 0.0f;
-    auto resource = &_backendState.sounds[id];
-    if (resource.data.isType!(rl.Sound)) {
+    version (ParinNoAudio) {
         return 0.0f;
     } else {
-        return rl.GetMusicTimeLength(resource.data.as!(rl.Music)());
+        if (id.value == 0) return 0.0f;
+        auto resource = &_backendState.sounds[id];
+        if (resource.data.isType!(rl.Sound)) {
+            return 0.0f;
+        } else {
+            return rl.GetMusicTimeLength(resource.data.as!(rl.Music)());
+        }
     }
 }
 
 float soundProgress(ResourceId id) {
-    if (id.value == 0) return 0.0f;
-    return soundTime(id) / soundDuration(id);
+    version (ParinNoAudio) {
+        return 0.0f;
+    } else {
+        if (id.value == 0) return 0.0f;
+        return soundTime(id) / soundDuration(id);
+    }
 }
 
 void soundFree(ResourceId id) {
-    if (id.value == 0) return;
-    auto resource = &_backendState.sounds[id];
-    if (resource.data.isType!(rl.Sound)) {
-        rl.UnloadSound(resource.data.as!(rl.Sound)());
-    } else {
-        rl.UnloadMusicStream(resource.data.as!(rl.Music)());
+    version (ParinNoAudio) {} else {
+        if (id.value == 0) return;
+        auto resource = &_backendState.sounds[id];
+        if (resource.data.isType!(rl.Sound)) {
+            rl.UnloadSound(resource.data.as!(rl.Sound)());
+        } else {
+            rl.UnloadMusicStream(resource.data.as!(rl.Music)());
+        }
+        _backendState.sounds.remove(id);
     }
-    _backendState.sounds.remove(id);
 }
 
 pragma(inline, true)
@@ -1071,7 +1141,9 @@ void pumpEvents() {
     _backendState.elapsedTicks += 1;
     updateIsFullscreen();
     updateVsync();
-    foreach (id; _backendState.sounds.ids) updateSound(id);
+    version (ParinNoAudio) {} else {
+        foreach (id; _backendState.sounds.ids) updateSound(id);
+    }
     _backendState.surfaceCursor.x = 0;
     _backendState.surfaceCursor.y = 0;
     _backendState.surfaceRowHeight = 0;
@@ -1164,106 +1236,124 @@ void setMasterVolume(float value) {
 }
 
 void updateSoundPitchVariance(ResourceId id) {
-    if (id.value == 0) return;
-    auto resource = &_backendState.sounds[id];
-    if (resource.pitchVariance != 1.0f) {
-        soundSetPitch(
-            id,
-            resource.pitchVarianceBase + (resource.pitchVarianceBase * resource.pitchVariance - resource.pitchVarianceBase) * randf,
-            false,
-        );
+    version (ParinNoAudio) {} else {
+        if (id.value == 0) return;
+        auto resource = &_backendState.sounds[id];
+        if (resource.pitchVariance != 1.0f) {
+            soundSetPitch(
+                id,
+                resource.pitchVarianceBase + (resource.pitchVarianceBase * resource.pitchVariance - resource.pitchVarianceBase) * randf,
+                false,
+            );
+        }
     }
 }
 
 void activateSound(ResourceId id) {
-    if (id.value == 0) return;
-    auto resource = &_backendState.sounds[id];
-    resource.isActive = true;
-    if (resource.data.isType!(rl.Sound)) {
-        rl.PlaySound(resource.data.as!(rl.Sound)());
-    } else {
-        rl.PlayMusicStream(resource.data.as!(rl.Music)());
+    version (ParinNoAudio) {} else {
+        if (id.value == 0) return;
+        auto resource = &_backendState.sounds[id];
+        resource.isActive = true;
+        if (resource.data.isType!(rl.Sound)) {
+            rl.PlaySound(resource.data.as!(rl.Sound)());
+        } else {
+            rl.PlayMusicStream(resource.data.as!(rl.Music)());
+        }
     }
 }
 
 void deactivateSound(ResourceId id) {
-    if (id.value == 0) return;
-    auto resource = &_backendState.sounds[id];
-    resource.isActive = false;
-    if (resource.data.isType!(rl.Sound)) {
-        rl.StopSound(resource.data.as!(rl.Sound)());
-    } else {
-        rl.StopMusicStream(resource.data.as!(rl.Music)());
+    version (ParinNoAudio) {} else {
+        if (id.value == 0) return;
+        auto resource = &_backendState.sounds[id];
+        resource.isActive = false;
+        if (resource.data.isType!(rl.Sound)) {
+            rl.StopSound(resource.data.as!(rl.Sound)());
+        } else {
+            rl.StopMusicStream(resource.data.as!(rl.Music)());
+        }
     }
 }
 
 void playSound(ResourceId id) {
-    if (id.value == 0) return;
-    auto resource = &_backendState.sounds[id];
-    if (resource.isActive) return;
-    resumeSound(id);
-    updateSoundPitchVariance(id);
-    activateSound(id);
+    version (ParinNoAudio) {} else {
+        if (id.value == 0) return;
+        auto resource = &_backendState.sounds[id];
+        if (resource.isActive) return;
+        resumeSound(id);
+        updateSoundPitchVariance(id);
+        activateSound(id);
+    }
 }
 
 void stopSound(ResourceId id) {
-    if (id.value == 0) return;
-    auto resource = &_backendState.sounds[id];
-    if (!resource.isActive) return;
-    resumeSound(id);
-    deactivateSound(id);
+    version (ParinNoAudio) {} else {
+        if (id.value == 0) return;
+        auto resource = &_backendState.sounds[id];
+        if (!resource.isActive) return;
+        resumeSound(id);
+        deactivateSound(id);
+    }
 }
 
 void startSound(ResourceId id) {
-    if (id.value == 0) return;
-    stopSound(id);
-    playSound(id);
+    version (ParinNoAudio) {} else {
+        if (id.value == 0) return;
+        stopSound(id);
+        playSound(id);
+    }
 }
 
 void pauseSound(ResourceId id) {
-    if (id.value == 0) return;
-    auto resource = &_backendState.sounds[id];
-    if (resource.isPaused) return;
-    resource.isPaused = true;
-    if (resource.data.isType!(rl.Sound)) {
-        rl.PauseSound(resource.data.as!(rl.Sound)());
-    } else {
-        rl.PauseMusicStream(resource.data.as!(rl.Music)());
+    version (ParinNoAudio) {} else {
+        if (id.value == 0) return;
+        auto resource = &_backendState.sounds[id];
+        if (resource.isPaused) return;
+        resource.isPaused = true;
+        if (resource.data.isType!(rl.Sound)) {
+            rl.PauseSound(resource.data.as!(rl.Sound)());
+        } else {
+            rl.PauseMusicStream(resource.data.as!(rl.Music)());
+        }
     }
 }
 
 void resumeSound(ResourceId id) {
-    if (id.value == 0) return;
-    auto resource = &_backendState.sounds[id];
-    if (!resource.isPaused) return;
-    resource.isPaused = false;
-    if (resource.data.isType!(rl.Sound)) {
-        rl.ResumeSound(resource.data.as!(rl.Sound)());
-    } else {
-        rl.ResumeMusicStream(resource.data.as!(rl.Music)());
+    version (ParinNoAudio) {} else {
+        if (id.value == 0) return;
+        auto resource = &_backendState.sounds[id];
+        if (!resource.isPaused) return;
+        resource.isPaused = false;
+        if (resource.data.isType!(rl.Sound)) {
+            rl.ResumeSound(resource.data.as!(rl.Sound)());
+        } else {
+            rl.ResumeMusicStream(resource.data.as!(rl.Music)());
+        }
     }
 }
 
 void updateSound(ResourceId id) {
-    if (id.value == 0) return;
-    auto resource = &_backendState.sounds[id];
-    if (resource.isPaused || !resource.isActive) return;
-    if (resource.data.isType!(rl.Sound)) {
-        if (rl.IsSoundPlaying(resource.data.as!(rl.Sound)())) return;
-        resource.isActive = false;
-        if (resource.canRepeat) playSound(id);
-    } else {
-        auto isPlayingInternally = rl.IsMusicStreamPlaying(resource.data.as!(rl.Music)());
-        auto hasLoopedInternally = soundDuration(id) - soundTime(id) < 0.1f;
-        if (hasLoopedInternally) {
-            if (resource.canRepeat) {
-                updateSoundPitchVariance(id);
-            } else {
-                stopSound(id);
-                isPlayingInternally = false;
+    version (ParinNoAudio) {} else {
+        if (id.value == 0) return;
+        auto resource = &_backendState.sounds[id];
+        if (resource.isPaused || !resource.isActive) return;
+        if (resource.data.isType!(rl.Sound)) {
+            if (rl.IsSoundPlaying(resource.data.as!(rl.Sound)())) return;
+            resource.isActive = false;
+            if (resource.canRepeat) playSound(id);
+        } else {
+            auto isPlayingInternally = rl.IsMusicStreamPlaying(resource.data.as!(rl.Music)());
+            auto hasLoopedInternally = soundDuration(id) - soundTime(id) < 0.1f;
+            if (hasLoopedInternally) {
+                if (resource.canRepeat) {
+                    updateSoundPitchVariance(id);
+                } else {
+                    stopSound(id);
+                    isPlayingInternally = false;
+                }
             }
+            if (isPlayingInternally) rl.UpdateMusicStream(resource.data.as!(rl.Music)());
         }
-        if (isPlayingInternally) rl.UpdateMusicStream(resource.data.as!(rl.Music)());
     }
 }
 

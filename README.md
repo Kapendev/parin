@@ -230,6 +230,25 @@ Yes. Parin includes bindings for [Steamworks](https://partner.steamgames.com/doc
 See the [integration](examples/integrations/) examples.
 The binaries themselves are not included, so they need to be downloaded or built and linked separately.
 
+### How can I reduce the compiled binary size?
+
+One option is disabling audio with the `ParinNoAudio` version.
+Audio-related functions become no-ops, allowing the linker to drop them (about 426 KB).
+
+Example:
+
+```sh
+ldc2 ... -d-version=ParinNoAudio
+```
+
+The final executable can also be compressed with a tool like [UPX](https://upx.github.io/):
+
+```sh
+upx -9 app
+```
+
+The smallest expected size is around a few hundred kilobytes (about 385 KB last time checked).
+
 ### Recommended tools?
 
 - Editor: [Zed](https://zed.dev/)
