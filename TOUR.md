@@ -704,28 +704,31 @@ bool update(float dt) {
 mixin runGame!(ready, update, null);
 ```
 
-## CLI Flags
+## Parin CLI Arguments
 
-Every project by default can accept predefined CLI flags that toggle engine features on and off, or modify their behavior.
-For example, `vsync` can be disabled by passing the `-parin=vsyncOff` argument.
-The `+` character can be used to include multiple flags in one argument: `-parin=vsyncOff+debugMode+fps:0`.
-Value flags use `:`: `-parin=fps:144+assetsPath:../folder`.
+Every project by default can accept predefined CLI argument that toggle engine features on and off, or modify their behavior.
+For example, debug mode can be enabled by passing the `-parin=debugMode` argument.
+The `+` character can be used to group arguments: `-parin=debugMode+vsyncOff`.
+Arguments with values use the `:` character: `-parin=debugMode+fps:144+assetsPath:../folder`.
 
-Below is a list of all the available flags:
+Below is a list of all the available arguments:
 
 ```d
+/// The engine CLI arguments struct.
 struct EngineCliArgs {
-    bool  help;        // Prints every argument type that exists.
-    bool  ver;         // Prints the version of Parin that is used.
-    bool  debugMode;   // Starts a project in debug mode.
-    bool  largeWindow; // Opens a window that is 2X larger.
-    bool  vsyncOff;    // Disables VSync.
-    bool  vsyncOn;     // Enables VSync.
-    int   fps;         // Sets the max FPS.
-    string assetsPath; // Sets the assets path.
+    bool   v;           /// Prints the version of Parin that is used.
+    bool   help;        /// Prints every argument type that exists.
+    bool   debugMode;   /// Starts a project in debug mode.
+    bool   largeWindow; /// Opens a window that is 2X larger.
+    bool   vsyncOff;    /// Disables VSync.
+    bool   vsyncOn;     /// Enables VSync.
+    int    fps;         /// Sets the max FPS.
+    string assetsPath;  /// Sets the assets path.
 }
-
-enum engineCliPrefix = "-parin=";
+/// The engine CLI argument prefix.
+enum engineCliArgPrefix = "-parin=";
+/// The engine CLI argument separator.
 enum engineCliArgSep = "+";
+/// The engine CLI argument equals symbol.
 enum engineCliArgEqualsSymbol = ":";
 ```

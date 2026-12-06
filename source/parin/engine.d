@@ -23,6 +23,10 @@ EngineState* _engineState;
 
 /// A timer with pause/resume and repeat support.
 alias Timer = GTimer!elapsedTickTime;
+
+/// Type representing the internal engine flags.
+alias EngineFlags = uint;
+
 /// A container type holding scheduled engine tasks.
 alias EngineTasks = GenList!(
     Task,
@@ -31,8 +35,6 @@ alias EngineTasks = GenList!(
 );
 /// An identifier for a scheduled engine task.
 alias EngineTaskId = GenIndex;
-/// Type representing the internal engine flags.
-alias EngineFlags = uint;
 
 /// The engine font identifier.
 enum engineFont = FontId(ResourceId(1));
@@ -40,26 +42,27 @@ enum engineFont = FontId(ResourceId(1));
 enum engineFontSmall = FontId(ResourceId(2));
 /// The engine viewport identifier.
 enum engineViewport = ViewportId(ResourceId(1));
-
 /// The engine's version ID. Search `PHP_VERSION_ID` on DuckDuckGo for more information about how it works.
 enum engineVersionId = 0 * 10000 + 2 * 100 + 5;
-/// The engine CLI prefix.
-enum engineCliPrefix = "-parin=";
+
+/// The engine CLI arguments struct.
+enum engineCliArgsStructStr = `struct EngineCliArgs {
+    bool   v;           /// Prints the version of Parin that is used.
+    bool   help;        /// Prints every argument type that exists.
+    bool   debugMode;   /// Starts a project in debug mode.
+    bool   largeWindow; /// Opens a window that is 2X larger.
+    bool   vsyncOff;    /// Disables VSync.
+    bool   vsyncOn;     /// Enables VSync.
+    int    fps;         /// Sets the max FPS.
+    string assetsPath;  /// Sets the assets path.
+}`;
+/// The engine CLI argument prefix.
+enum engineCliArgPrefix = "-parin=";
 /// The engine CLI argument separator.
 enum engineCliArgSep = "+";
 /// The engine CLI argument equals symbol.
 enum engineCliArgEqualsSymbol = ":";
-/// The engine CLI arguments struct.
-enum engineCliArgsStructStr = `struct EngineCliArgs {
-    bool  help;        // Prints every argument type that exists.
-    bool  ver;         // Prints the version of Parin that is used.
-    bool  debugMode;   // Starts a project in debug mode.
-    bool  largeWindow; // Opens a window that is 2X larger.
-    bool  vsyncOff;    // Disables VSync.
-    bool  vsyncOn;     // Enables VSync.
-    int   fps;         // Sets the max FPS.
-    string assetsPath; // Sets the assets path.
-}`;
+
 // We use a string instead of a struct because of the help argument.
 mixin(engineCliArgsStructStr);
 
@@ -691,8 +694,8 @@ void openWindow(int width, int height, const(IStr)[] args, IStr title = defaultE
     auto engineCliArgs = EngineCliArgs(fps: defaultEngineFpsMax);
     foreach (arg; args) {
         _engineState.envArgsBuffer.append(arg);
-        if (arg.startsWith(engineCliPrefix)) {
-            auto tempArgs = arg[engineCliPrefix.length .. $].split(engineCliArgSep);
+        if (arg.startsWith(engineCliArgPrefix)) {
+            auto tempArgs = arg[engineCliArgPrefix.length .. $].split(engineCliArgSep);
             foreach (tempArg; tempArgs) {
                 static foreach (i, member; engineCliArgs.tupleof) {
                     if (tempArg.startsWith(member.stringof)) {
@@ -709,7 +712,7 @@ void openWindow(int width, int height, const(IStr)[] args, IStr title = defaultE
         }
     }
 
-    if (engineCliArgs.ver)         println("Version: ", engineVersionId);
+    if (engineCliArgs.v)           println("Version: ", engineVersionId);
     if (engineCliArgs.help)        println(engineCliArgsStructStr);
     if (engineCliArgs.debugMode)   setIsDebugMode(true);
     if (engineCliArgs.largeWindow) { width *= 2; height *= 2; }
