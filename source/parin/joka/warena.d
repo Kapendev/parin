@@ -77,9 +77,11 @@ struct WasmArena {
             alignedOffset = (offset + (alignment - 1)) & ~(alignment - 1);
         }
 
+        if (size > size_t.max - alignedOffset) return null; // NOTE: Avoids a wrap-around.
         if (alignedOffset + size > totalPageSize) {
             auto neededByteCount = alignedOffset + size - totalPageSize;
             auto pageGrowCount = (neededByteCount + (defaultWarenaPageSize - 1)) >> 16U;
+            if (pageGrowCount > int.max) return null;
             if (llvm_wasm_memory_grow(0, cast(int) pageGrowCount) == -1) return null;
         }
         previousOffset = offset;
@@ -91,21 +93,29 @@ struct WasmArena {
     void* realloc(size_t alignment, void* oldPtr, size_t oldSize, size_t newSize) {
         if (alignment == 0) alignment = defaultWarenaAlignment;
 
-        auto shouldMemcpy = true;
         if (oldPtr == null) return malloc(alignment, newSize);
+        auto copySize = oldSize <= newSize ? oldSize : newSize;
         if (oldPtr == lastPtr) {
+            auto savedOffset = offset;
+            auto savedPreviousOffset = previousOffset;
             offset = previousOffset;
-            shouldMemcpy = false;
+            auto newPtr = malloc(alignment, newSize);
+            if (newPtr == null) {
+                offset = savedOffset;
+                previousOffset = savedPreviousOffset;
+                lastPtr = oldPtr;
+                return null;
+            }
+            if (newPtr < oldPtr) {
+                foreach (i; 0 .. copySize) (cast(ubyte*) newPtr)[i] = (cast(ubyte*) oldPtr)[i];
+            } else if (newPtr > oldPtr) {
+                foreach_reverse (i; 0 .. copySize) (cast(ubyte*) newPtr)[i] = (cast(ubyte*) oldPtr)[i];
+            }
+            return newPtr;
         }
         auto newPtr = malloc(alignment, newSize);
         if (newPtr == null) return null;
-        if (shouldMemcpy) {
-            if (oldSize <= newSize) {
-                warenaMemcpy(newPtr, oldPtr, oldSize);
-            } else {
-                warenaMemcpy(newPtr, oldPtr, newSize);
-            }
-        }
+        warenaMemcpy(newPtr, oldPtr, copySize);
         return newPtr;
     }
 

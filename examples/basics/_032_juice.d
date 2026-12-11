@@ -18,21 +18,21 @@ void ready() {
 bool update(float dt) {
     if ('t'.isPressed) textured = !textured;
     auto atlas = textured ? atlas : TextureId();
-    auto atlasArea = textured ? Rect(32.0f, 144.0f, 16.0f, 16.0f) : Rect();
+    auto atlasArea = textured ? Rect(32.0, 144.0, 16.0, 16.0) : Rect();
 
     // Update the camera before the juice module so the camera kick is applied on top.
     camera.updateShake(dt);
     auto gameDt = juice.update(dt, camera);
     if (gameDt > 0) {
-        player.position += wasd * 90.0f * gameDt + playerVelocity * gameDt;
-        playerVelocity *= max(0.0f, 1.0f - 8.0f * gameDt);
+        player.position += wasd * 90.0 * gameDt + playerVelocity * gameDt;
+        playerVelocity *= max(0.0, 1.0 - 8.0 * gameDt);
         player.position = Vec2(
-            clamp(player.position.x, 0.0f, resolution.x - player.size.x),
-            clamp(player.position.y, 0.0f, resolution.y - player.size.y),
+            clamp(player.position.x, 0.0, resolution.x - player.size.x),
+            clamp(player.position.y, 0.0, resolution.y - player.size.y),
         );
         if (Keyboard.space.isPressed) {
-            juice.bounce(0.35f);
-            juice.dust(player.bottomPoint, Vec2(0.0f, 1.0f), 6, gray4, 1.0f, atlas, atlasArea);
+            juice.bounce(0.35);
+            juice.dust(player.bottomPoint, Vec2(0.0, 1.0), 6, gray4, 1.0, atlas, atlasArea);
         }
     }
 
@@ -46,26 +46,26 @@ bool update(float dt) {
     }
     if (Mouse.right.isPressed) {
         auto point = toScenePoint(mouse, camera);
-        playerVelocity += Juice.knockback(player.centerPoint, point, 220.0f);
-        camera.shake(6.0f, 0.2f);
-        juice.dust(player.bottomPoint, Vec2(0.0f, 1.0f), 10, gray4, 1.0f, atlas, atlasArea);
+        playerVelocity += Juice.knockback(player.centerPoint, point, 220.0);
+        camera.shake(6.0, 0.2);
+        juice.dust(player.bottomPoint, Vec2(0.0, 1.0), 10, gray4, 1.0, atlas, atlasArea);
     }
 
-    if ('1'.isPressed) juice.spark(player.centerPoint, Vec2(0.0f, -1.0f), 12, yellow, 180.0f, 1.0f, atlas, atlasArea);
-    if ('2'.isPressed) juice.smoke(player.centerPoint, 10, gray, 1.0f, atlas, atlasArea);
-    if ('3'.isPressed) juice.confetti(player.centerPoint, 30, null, 1.0f, atlas, atlasArea);
-    if ('4'.isPressed) juice.dust(player.bottomPoint, Vec2(0.0f, 1.0f), 10, gray4, 1.0f, atlas, atlasArea);
-    if ('5'.isPressed) juice.sparkle(player.centerPoint, 12, yellow, 1.0f, atlas, atlasArea);
-    if ('6'.isPressed) juice.freeze(0.2f, white.alpha(128));
+    if ('1'.isPressed) juice.spark(player.centerPoint, Vec2(0.0, -1.0), 12, yellow, 180.0, 1.0, atlas, atlasArea);
+    if ('2'.isPressed) juice.smoke(player.centerPoint, 10, gray, 1.0, atlas, atlasArea);
+    if ('3'.isPressed) juice.confetti(player.centerPoint, 30, null, 1.0, atlas, atlasArea);
+    if ('4'.isPressed) juice.dust(player.bottomPoint, Vec2(0.0, 1.0), 10, gray4, 1.0, atlas, atlasArea);
+    if ('5'.isPressed) juice.sparkle(player.centerPoint, 12, yellow, 1.0, atlas, atlasArea);
+    if ('6'.isPressed) juice.freeze(0.2, white.alpha(128));
     if ('7'.isPressed) juice.confetti(player.centerPoint, 30, [blue, cyan, white]);
 
     with (Attached(camera)) {
-        drawLine(Vec2(0.0f, 150.0f), Vec2(320.0f, 150.0f), gray1, 2.0f);
+        drawLine(Vec2(0.0, 150.0), Vec2(320.0, 150.0), gray1, 2.0);
         auto size = player.size * juice.squash.scale;
-        auto area = Rect(player.centerPoint - size * 0.5f, size);
+        auto area = Rect(player.centerPoint - size * 0.5, size);
         drawRect(area, blue);
-        drawRect(Rect(area.position + size * Vec2(0.28f, 0.28f), size * Vec2(0.16f)), white);
-        drawRect(Rect(area.position + size * Vec2(0.56f, 0.28f), size * Vec2(0.16f)), white);
+        drawRect(Rect(area.position + size * Vec2(0.28, 0.28), size * Vec2(0.16)), white);
+        drawRect(Rect(area.position + size * Vec2(0.56, 0.28), size * Vec2(0.16)), white);
         drawJuiceWorld(juice);
     }
     drawJuiceOverlay(juice);

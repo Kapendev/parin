@@ -564,30 +564,34 @@ struct UiContext {
         }
 
         Sz lineStartIndex;
+        Sz lineIndex;
         foreach (i, c; text) {
-            if (c == '\n' || i == text.length - 1) {
-                auto line = text[lineStartIndex .. i + (i == text.length - 1)];
-                auto lineArea = baseTextArea;
-                lineArea.w = textSize(style.font, style.fontScale, line).x;
-                lineArea.h = charHeight;
-                lineArea.y += lineStartIndex ? (lineArea.h + charOffset) : 0;
-                // NOTE: Could maybe refactor that alignment part into a function.
-                if (optionFlags & UiFlag.alignCenter) {
-                    lineArea.x = baseTextArea.centerPoint.x - lineArea.w / 2;
-                } else if (optionFlags & UiFlag.alignRight) {
-                    lineArea.x = baseTextArea.rightPoint.x - lineArea.w;
-                } else {
-                    lineArea.x = baseTextArea.x;
-                }
-                auto lineCommand = UiCommand();
-                lineCommand.base.type = UiCommandType.text;
-                lineCommand.base.colorType = colorType;
-                lineCommand.text.area = lineArea;
-                lineCommand.text.data = makeStrzCopy(line)[0 .. line.length];
-                if (lineCommand.text.data.ptr == null) return;
-                commands.appendRef(lineCommand);
-                lineStartIndex = i + 1;
+            auto isLastChar = i == text.length - 1;
+            if (c != '\n' && !isLastChar) continue;
+            auto line = text[lineStartIndex .. (c == '\n') ? i : i + 1]; // NOTE: The line break is not part of the line.
+            lineStartIndex = i + 1;
+            lineIndex += 1;
+            if (line.length == 0) continue; // NOTE: Empty lines take space, but there is nothing to draw.
+
+            auto lineArea = baseTextArea;
+            lineArea.w = textSize(style.font, style.fontScale, line).x;
+            lineArea.h = charHeight;
+            lineArea.y += cast(int) ((lineIndex - 1) * (lineArea.h + charOffset));
+            // NOTE: Could maybe refactor that alignment part into a function.
+            if (optionFlags & UiFlag.alignCenter) {
+                lineArea.x = baseTextArea.centerPoint.x - lineArea.w / 2;
+            } else if (optionFlags & UiFlag.alignRight) {
+                lineArea.x = baseTextArea.rightPoint.x - lineArea.w;
+            } else {
+                lineArea.x = baseTextArea.x;
             }
+            auto lineCommand = UiCommand();
+            lineCommand.base.type = UiCommandType.text;
+            lineCommand.base.colorType = colorType;
+            lineCommand.text.area = lineArea;
+            lineCommand.text.data = makeStrzCopy(line)[0 .. line.length];
+            if (lineCommand.text.data.ptr == null) return;
+            commands.appendRef(lineCommand);
         }
     }
 
@@ -833,4 +837,22 @@ unittest {
             case icon: break;
         }
     }
+}
+
+// Multi-line text test.
+unittest {
+    UiCommand[16] commandsBuffer;
+    char[128] charBuffer;
+    auto ui = UiContext(null, commandsBuffer[], charBuffer[], null);
+
+    ui.begin();
+    ui.drawText("ab\n\ncd\nef\n", UiColorType.text, IRect(0, 0, 100, 100), 0);
+    ui.end();
+
+    // The empty line has no command, but it takes space. The final line break is not drawn.
+    assert(ui.commands.length == 3);
+    auto lineStep = ui.charHeight + ui.charOffset;
+    assert(ui.commands[1].text.area.y - ui.commands[0].text.area.y == lineStep * 2);
+    assert(ui.commands[2].text.area.y - ui.commands[1].text.area.y == lineStep);
+    foreach (ref command; ui.commands) assert(command.text.data.length == 2);
 }

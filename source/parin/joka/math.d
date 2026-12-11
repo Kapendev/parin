@@ -5,8 +5,6 @@
 // Project: https://github.com/Kapendev/joka
 // ---
 
-// TODO: Use some wasip1libc math stubs. They are better than the ones here.
-
 /// The `math` module provides mathematical data structures and functions.
 module parin.joka.math;
 
@@ -996,9 +994,9 @@ struct GRect(P, S = P) if (P.sizeof >= S.sizeof) {
     }
 
     This addRight(P amount) {
-        auto w = size.x;
+        auto x = cast(P) (position.x + size.x);
         size.x += amount;
-        return This(w, position.y, cast(S) amount, size.y);
+        return This(x, position.y, cast(S) amount, size.y);
     }
 
     This addTop(P amount) {
@@ -1008,9 +1006,9 @@ struct GRect(P, S = P) if (P.sizeof >= S.sizeof) {
     }
 
     This addBottom(P amount) {
-        auto h = size.y;
+        auto y = cast(P) (position.y + size.y);
         size.y += amount;
-        return This(position.x, h, size.x, cast(S) amount);
+        return This(position.x, y, size.x, cast(S) amount);
     }
 
     This subLeft(P amount, P spacing = 0) {
@@ -1240,6 +1238,7 @@ struct GTween(T) {
 
     /// Resets the tween to the start and returns the current value.
     T reset() {
+        isYoyoing = false;
         setTime(0.0f);
         return now;
     }
@@ -1353,6 +1352,7 @@ pragma(inline, true) @trusted {
     T wrap(T)(T x, T a, T b) {
         T result = void;
         auto range = cast(T) (b - a);
+        if (range == 0) return a; // Nothing to wrap around, and dividing by zero would give NaN or crash.
         static if (__traits(isUnsigned, T)) {
             result = cast(T) wrap!long(x, a, b);
         } else static if (__traits(isFloating, T)) {
@@ -2305,7 +2305,7 @@ pragma(inline, true) @trusted {
     }
 
     /// Moves `from` toward 1 by `delta` if `to` is true, or toward 0 if false. Result is clamped to [0, 1].
-    float moveToState64(double from, bool to, double delta) {
+    double moveToState64(double from, bool to, double delta) {
         return to ? min(1.0, from + delta) : max(0.0, from - delta);
     }
 
@@ -2329,7 +2329,7 @@ pragma(inline, true) @trusted {
     }
 
     /// Moves `from` toward `to` by at most `delta`, stopping exactly at `to`.
-    float moveTo64(double from, double to, double delta) {
+    double moveTo64(double from, double to, double delta) {
         return (abs(to - from) > abs(delta))
             ? from + sign(to - from) * delta
             : to;
@@ -2384,7 +2384,7 @@ pragma(inline, true) @trusted {
 
     /// Moves `from` toward `to` by `delta` each step, decelerating as it approaches using `slowdown`.
     /// A `slowdown` value around 0.1 gives a natural deceleration feel.
-    float moveToWithSlowdown64(double from, double to, double delta, double slowdown) {
+    double moveToWithSlowdown64(double from, double to, double delta, double slowdown) {
         if (from.fequals64(to)) return to;
         auto target = ((from * (slowdown - 1.0)) + to) / slowdown;
         return from + (target - from) * delta;
@@ -2529,102 +2529,650 @@ unittest {
     assert(v4 == V4(7, 8, 9, 10) && !v4.isZero);
 }
 
+// Regression test for rect growing, wrapping and tweens.
+unittest {
+    auto rect = IRect(10, 20, 30, 40);
+    auto right = rect.addRight(5);
+    assert(right == IRect(40, 20, 5, 40));
+    assert(rect == IRect(10, 20, 35, 40));
+    auto bottom = rect.addBottom(6);
+    assert(bottom == IRect(10, 60, 35, 6));
+    assert(rect == IRect(10, 20, 35, 46));
+
+    assert(wrap(5, 3, 3) == 3);
+    assert(wrap(5.0f, 3.0f, 3.0f) == 3.0f);
+    assert(wrap(7, 0, 5) == 2);
+
+    auto tween = Tween(0.0f, 10.0f, 1.0f, TweenMode.yoyo);
+    tween.update(1.5f);
+    assert(tween.isYoyoing);
+    tween.reset();
+    assert(!tween.isYoyoing && tween.time == 0.0f);
+    auto looping = Tween(0.0f, 10.0f, 0.0f, TweenMode.loop);
+    looping.update(0.5f);
+    assert(looping.time == looping.time); // Not NaN.
+
+    assert(moveTo64(0.0, 1.0e-10, 1.0) == 1.0e-10);
+}
+
 // Functions from the math.h header.
-private @trusted pragma(inline, true) {
-    version (JokaMathStubs) {
-        float stdc_asinf(float x)  => 0;
-        double stdc_asin(double x) => 0;
-        float stdc_acosf(float x)  => 0;
-        double stdc_acos(double x) => 0;
-        float stdc_atanf(float x)  => 0;
-        double stdc_atan(double x) => 0;
-        float stdc_atan2f(float y, float x) => 0;
-        double stdc_atan2(double y, double x) => 0;
-        float stdc_tanf(float x)  => 0;
-        double stdc_tan(double x) => 0;
-        float stdc_expf(float x)  => 0;
-        double stdc_exp(double x) => 0;
-        float stdc_exp2f(float x)  => 0;
-        double stdc_exp2(double x) => 0;
-        float stdc_logf(float x)  => 0;
-        double stdc_log(double x) => 0;
-        float stdc_log10f(float x)  => 0;
-        double stdc_log10(double x) => 0;
-        float stdc_log2f(float x)  => 0;
-        double stdc_log2(double x) => 0;
-        float stdc_powf(float base, float exp) => 0;
-        double stdc_pow(double base, double exp) => 0;
-        float stdc_sqrtf(float x)  => 0;
-        double stdc_sqrt(double x) => 0;
+// I copy-pasted them from wasip1libc-d.
+version (JokaMathStubs) {
+    // The 64-bit versions use polynomials and double-double tricks, and the float versions reuse them with fewer terms.
+    private @trusted {
+    private bool _stdcSignBit(double x) {
+        return ((*cast(ulong*) &x) >> 63) != 0;
+    }
 
-        float stdc_remainderf(float x, float y) {
-            if (y == 0) return x;
-            auto q = x / y;
-            auto n = cast(int) (q >= 0 ? q + 0.5f : q - 0.5f);
-            return x - n * y;
+    private bool _stdcIsInf(double x) {
+        return x == double.infinity || x == -double.infinity;
+    }
+
+    float _stdcFabsf(float x) {
+        uint bits = (*cast(uint*) &x) & 0x7FFF_FFFFU;
+        return *cast(float*) &bits;
+    }
+
+    double _stdcFabs(double x) {
+        ulong bits = (*cast(ulong*) &x) & 0x7FFF_FFFF_FFFF_FFFFUL;
+        return *cast(double*) &bits;
+    }
+
+    // Splits x into n * (pi / 2) + r, with |r| <= pi / 4, and returns r. The quadrant (n mod 4) goes into q.
+    // Accurate for |x| up to about 1e9. Bigger values give imprecise (but valid) results.
+    private double _stdcMathTrigSplit(double x, int* q) {
+        enum pio2A = 1.57079632673412561417e+00; // pi / 2 split in three, so x - n * (pi / 2) stays exact.
+        enum pio2B = 6.07710050630396597660e-11;
+        enum pio2C = 2.02226624879595063154e-21;
+        if (_stdcFabs(x) > 0x1p30) x = stdc_remainder(x, (pi * 2.0));
+        auto n = basicFloor64(x * dpi2 + 0.5);
+        *q = cast(int) n & 3;
+        return ((x - n * pio2A) - n * pio2B) - n * pio2C;
+    }
+
+    // stdc_sin(r) and stdc_cos(r) for |r| <= pi / 4, double precision.
+    private double _stdcMathSinPoly(double r) {
+        auto z = r * r;
+        return r + r * z * (-0.16666666666666666 + z * (0.008333333333330948 + z * (-0.00019841269836758574
+            + z * (2.755731610255244e-06 + z * (-2.5051131845003624e-08 + z * 1.5918129294866608e-10)))));
+    }
+
+    private double _stdcMathCosPoly(double r) {
+        auto z = r * r;
+        return 1.0 - 0.5 * z + z * z * (0.041666666666666664 + z * (-0.0013888888888887398 + z * (2.480158729876569e-05
+            + z * (-2.7557317271729793e-07 + z * (2.08761462684032e-09 + z * -1.1382632425521717e-11)))));
+    }
+
+    // stdc_sin(r) and stdc_cos(r) for |r| <= pi / 4, float precision.
+    private double _stdcMathSinPolyF(double r) {
+        auto z = r * r;
+        return r + r * z * (-0.1666666466231438 + z * (0.008332748270629749 + z * -0.00019587890880412386));
+    }
+
+    private double _stdcMathCosPolyF(double r) {
+        auto z = r * r;
+        return 1.0 - 0.5 * z + z * z * (0.04166666465950221 + z * (-0.0013888303035894866 + z * 2.4547942085071572e-05));
+    }
+
+    double stdc_sin(double x) {
+        if (x != x || _stdcIsInf(x)) return double.nan;
+        if (_stdcFabs(x) < 0x1p-26) return x; // stdc_sin(x) == x here. Also keeps -0.
+        int q = void;
+        auto r = _stdcMathTrigSplit(x, &q);
+        switch (q) {
+            case 0:  return _stdcMathSinPoly(r);
+            case 1:  return _stdcMathCosPoly(r);
+            case 2:  return -_stdcMathSinPoly(r);
+            default: return -_stdcMathCosPoly(r);
+        }
+    }
+
+    float stdc_sinf(float x) {
+        if (x != x || _stdcIsInf(x)) return float.nan;
+        if (_stdcFabsf(x) < 0x1p-12f) return x;
+        int q = void;
+        auto r = _stdcMathTrigSplit(x, &q);
+        switch (q) {
+            case 0:  return cast(float) _stdcMathSinPolyF(r);
+            case 1:  return cast(float) _stdcMathCosPolyF(r);
+            case 2:  return cast(float) -_stdcMathSinPolyF(r);
+            default: return cast(float) -_stdcMathCosPolyF(r);
+        }
+    }
+
+    double stdc_cos(double x) {
+        if (x != x || _stdcIsInf(x)) return double.nan;
+        int q = void;
+        auto r = _stdcMathTrigSplit(x, &q);
+        switch (q) {
+            case 0:  return _stdcMathCosPoly(r);
+            case 1:  return -_stdcMathSinPoly(r);
+            case 2:  return -_stdcMathCosPoly(r);
+            default: return _stdcMathSinPoly(r);
+        }
+    }
+
+    float stdc_cosf(float x) {
+        if (x != x || _stdcIsInf(x)) return float.nan;
+        int q = void;
+        auto r = _stdcMathTrigSplit(x, &q);
+        switch (q) {
+            case 0:  return cast(float) _stdcMathCosPolyF(r);
+            case 1:  return cast(float) -_stdcMathSinPolyF(r);
+            case 2:  return cast(float) -_stdcMathCosPolyF(r);
+            default: return cast(float) _stdcMathSinPolyF(r);
+        }
+    }
+
+    double stdc_tan(double x) {
+        if (x != x || _stdcIsInf(x)) return double.nan;
+        if (_stdcFabs(x) < 0x1p-26) return x;
+        int q = void;
+        auto r = _stdcMathTrigSplit(x, &q);
+        auto s = _stdcMathSinPoly(r);
+        auto c = _stdcMathCosPoly(r);
+        return (q & 1) ? -c / s : s / c;
+    }
+
+    float stdc_tanf(float x) {
+        if (x != x || _stdcIsInf(x)) return float.nan;
+        if (_stdcFabsf(x) < 0x1p-12f) return x;
+        int q = void;
+        auto r = _stdcMathTrigSplit(x, &q);
+        auto s = _stdcMathSinPolyF(r);
+        auto c = _stdcMathCosPolyF(r);
+        return cast(float) ((q & 1) ? -c / s : s / c);
+    }
+
+    // Returns x * 2^n.
+    private double _stdcMathScale(double x, int n) {
+        while (n > 1023)  { x *= 0x1p1023;  n -= 1023; }
+        while (n < -1022) { x *= 0x1p-1022; n += 1022; }
+        ulong bits = cast(ulong) (n + 1023) << 52;
+        return x * *cast(double*) &bits;
+    }
+
+    // Splits x (positive, finite) into m * 2^e with m in [stdc_sqrt(0.5), stdc_sqrt(2)].
+    // Returns s = (m - 1) / (m + 1), where ln(m) = 2 * (s + s^3/3 + s^5/5 + ...) and |s| <= 0.172.
+    private double _stdcMathLogSplit(double x, int* e) {
+        *e = 0;
+        if (x < 0x1p-1022) { x *= 0x1p54; *e = -54; } // Subnormals.
+        ulong bits = *cast(ulong*) &x;
+        *e += cast(int) ((bits >> 52) & 0x7FF) - 1023;
+        bits = (bits & 0xF_FFFF_FFFF_FFFF) | (1023UL << 52);
+        auto m = *cast(double*) &bits;
+        if (m > sqrt2) { m *= 0.5; *e += 1; }
+        return (m - 1.0) / (m + 1.0);
+    }
+
+    // ln(m) from s, double precision.
+    private double _stdcMathLogPoly(double s) {
+        auto s2 = s * s;
+        auto p = s2 * (1.0 / 3 + s2 * (1.0 / 5 + s2 * (1.0 / 7 + s2 * (1.0 / 9 + s2 * (1.0 / 11
+            + s2 * (1.0 / 13 + s2 * (1.0 / 15 + s2 * (1.0 / 17 + s2 * (1.0 / 19 + s2 * (1.0 / 21))))))))));
+        return 2.0 * (s + s * p);
+    }
+
+    // ln(m) from s, float precision.
+    private double _stdcMathLogPolyF(double s) {
+        auto s2 = s * s;
+        auto p = s2 * (1.0 / 3 + s2 * (1.0 / 5 + s2 * (1.0 / 7 + s2 * (1.0 / 9 + s2 * (1.0 / 11)))));
+        return 2.0 * (s + s * p);
+    }
+
+    // e^r for |r| <= ln(2) / 2, double precision.
+    private double _stdcMathExpPoly(double r) {
+        return 1.0 + r * (1.0 + r * (1.0 / 2 + r * (1.0 / 6 + r * (1.0 / 24 + r * (1.0 / 120
+            + r * (1.0 / 720 + r * (1.0 / 5040 + r * (1.0 / 40320 + r * (1.0 / 362880
+            + r * (1.0 / 3628800 + r * (1.0 / 39916800 + r * (1.0 / 479001600 + r * (1.0 / 6227020800)))))))))))));
+    }
+
+    // e^r for |r| <= ln(2) / 2, float precision.
+    private double _stdcMathExpPolyF(double r) {
+        return 1.0 + r * (1.0 + r * (1.0 / 2 + r * (1.0 / 6 + r * (1.0 / 24 + r * (1.0 / 120
+            + r * (1.0 / 720 + r * (1.0 / 5040)))))));
+    }
+
+    // Splits x into n * ln(2) + r, with |r| <= ln(2) / 2. Assumes x is in exp range.
+    private double _stdcMathExpSplit(double x, int* n) {
+        enum ln2Hi = 6.93147180369123816490e-01; // ln(2) split in two, so x - n * ln(2) stays exact.
+        enum ln2Lo = 1.90821492927058770002e-10;
+        *n = cast(int) (x * log2e + (x < 0 ? -0.5 : 0.5));
+        return (x - *n * ln2Hi) - *n * ln2Lo;
+    }
+
+    // stdc_atan(k / 8) for k = 0 .. 8.
+    private immutable double[9] _stdcMathAtanTable = [
+        0.0, 0.12435499454676144, 0.24497866312686414, 0.35877067027057225, 0.4636476090008061,
+        0.5585993153435624, 0.6435011087932844, 0.7188299996216245, 0.7853981633974483,
+    ];
+
+    // stdc_atan(x) for x in [0, 1]. Uses stdc_atan(x) = stdc_atan(c) + stdc_atan((x - c) / (1 + x * c)) with c = k / 8, so |t| <= 1/16.
+    private double _stdcMathAtanKernel(double x, bool isFloat) {
+        auto k = cast(int) (x * 8.0 + 0.5);
+        auto c = k * 0.125;
+        auto t = (x - c) / (1.0 + x * c);
+        auto t2 = t * t;
+        double p = void;
+        if (isFloat) {
+            p = t2 * (1.0 / 3 - t2 * (1.0 / 5 - t2 * (1.0 / 7)));
+        } else {
+            p = t2 * (1.0 / 3 - t2 * (1.0 / 5 - t2 * (1.0 / 7 - t2 * (1.0 / 9 - t2 * (1.0 / 11
+                - t2 * (1.0 / 13 - t2 * (1.0 / 15)))))));
+        }
+        return _stdcMathAtanTable[k] + (t - t * p);
+    }
+
+    double stdc_sqrt(double x) {
+        if (x != x || x < 0) return double.nan;
+        if (x == 0 || x == double.infinity) return x;
+        if (x < 0x1p-1000) return stdc_sqrt(x * 0x1p600) * 0x1p-300;
+
+        // Guess 1 / stdc_sqrt(x) with the bit trick, refine without division, then one Newton step for stdc_sqrt(x).
+        ulong bits = 0x5FE6_EB50_C7B5_37A9UL - ((*cast(ulong*) &x) >> 1);
+        auto y = *cast(double*) &bits;
+        auto h = 0.5 * x;
+        foreach (i; 0 .. 3) y = y * (1.5 - h * y * y);
+        auto s = x * y;
+        return 0.5 * (s + x / s);
+    }
+
+    float stdc_sqrtf(float x) {
+        if (x != x || x < 0) return float.nan;
+        if (x == 0 || x == float.infinity) return x;
+        double dx = x;
+        if (dx < 0x1p-1000) return cast(float) stdc_sqrt(dx); // Never for floats, but keeps the trick below valid.
+
+        ulong bits = 0x5FE6_EB50_C7B5_37A9UL - ((*cast(ulong*) &dx) >> 1);
+        auto y = *cast(double*) &bits;
+        auto h = 0.5 * dx;
+        foreach (i; 0 .. 2) y = y * (1.5 - h * y * y);
+        auto s = dx * y;
+        return cast(float) (0.5 * (s + dx / s));
+    }
+
+    double stdc_log(double x) {
+        if (x != x || x < 0) return double.nan;
+        if (x == 0) return -double.infinity;
+        if (x == double.infinity) return x;
+        int e = void;
+        auto lnm = _stdcMathLogPoly(_stdcMathLogSplit(x, &e));
+        return lnm + e * ln2;
+    }
+
+    float stdc_logf(float x) {
+        if (x != x || x < 0) return float.nan;
+        if (x == 0) return -float.infinity;
+        if (x == float.infinity) return x;
+        int e = void;
+        auto lnm = _stdcMathLogPolyF(_stdcMathLogSplit(x, &e));
+        return cast(float) (lnm + e * ln2);
+    }
+
+    double stdc_log2(double x) {
+        if (x != x || x < 0) return double.nan;
+        if (x == 0) return -double.infinity;
+        if (x == double.infinity) return x;
+        int e = void;
+        auto lnm = _stdcMathLogPoly(_stdcMathLogSplit(x, &e));
+        return lnm * log2e + e;
+    }
+
+    float stdc_log2f(float x) {
+        if (x != x || x < 0) return float.nan;
+        if (x == 0) return -float.infinity;
+        if (x == float.infinity) return x;
+        int e = void;
+        auto lnm = _stdcMathLogPolyF(_stdcMathLogSplit(x, &e));
+        return cast(float) (lnm * log2e + e);
+    }
+
+    double stdc_log10(double x) {
+        enum log10Of2 = 0.30102999566398119521373889472449302;
+        if (x != x || x < 0) return double.nan;
+        if (x == 0) return -double.infinity;
+        if (x == double.infinity) return x;
+        int e = void;
+        auto lnm = _stdcMathLogPoly(_stdcMathLogSplit(x, &e));
+        return lnm * log10e + e * log10Of2;
+    }
+
+    float stdc_log10f(float x) {
+        enum log10Of2 = 0.30102999566398119521373889472449302;
+        if (x != x || x < 0) return float.nan;
+        if (x == 0) return -float.infinity;
+        if (x == float.infinity) return x;
+        int e = void;
+        auto lnm = _stdcMathLogPolyF(_stdcMathLogSplit(x, &e));
+        return cast(float) (lnm * log10e + e * log10Of2);
+    }
+
+    double stdc_exp(double x) {
+        if (x != x) return x;
+        if (x > 709.782712893384) return double.infinity;
+        if (x < -745.1332191019412) return 0.0;
+        int n = void;
+        auto r = _stdcMathExpSplit(x, &n);
+        return _stdcMathScale(_stdcMathExpPoly(r), n);
+    }
+
+    float stdc_expf(float x) {
+        if (x != x) return x;
+        if (x > 88.72284f) return float.infinity;
+        if (x < -103.97208f) return 0.0f;
+        int n = void;
+        auto r = _stdcMathExpSplit(x, &n);
+        return cast(float) _stdcMathScale(_stdcMathExpPolyF(r), n);
+    }
+
+    double stdc_exp2(double x) {
+        if (x != x) return x;
+        if (x >= 1024.0) return double.infinity;
+        if (x < -1075.0) return 0.0;
+        auto n = cast(int) (x + (x < 0 ? -0.5 : 0.5));
+        auto f = x - n; // Exact.
+        return _stdcMathScale(_stdcMathExpPoly(f * ln2), n);
+    }
+
+    float stdc_exp2f(float x) {
+        if (x != x) return x;
+        if (x >= 128.0f) return float.infinity;
+        if (x < -150.0f) return 0.0f;
+        auto n = cast(int) (x + (x < 0 ? -0.5f : 0.5f));
+        auto f = cast(double) x - n; // Exact.
+        return cast(float) _stdcMathScale(_stdcMathExpPolyF(f * ln2), n);
+    }
+
+    // The exact rounding error of a * b, given product = a * b rounded (Dekker).
+    // Needs |a| and |b| below 2^995, and the product far from underflow.
+    private double _stdcMathMulError(double a, double b, double product) {
+        enum splitter = 134217729.0; // 2^27 + 1.
+        auto t = a * splitter;
+        auto aHi = t - (t - a);
+        auto aLo = a - aHi;
+        t = b * splitter;
+        auto bHi = t - (t - b);
+        auto bLo = b - bHi;
+        return ((aHi * bHi - product) + aHi * bLo + aLo * bHi) + aLo * bLo;
+    }
+
+    // Multiplies the double-double number (hi + lo) by (bHi + bLo), keeping about 100 bits.
+    private void _stdcMathMulDouble(double* hi, double* lo, double bHi, double bLo) {
+        auto product = *hi * bHi;
+        auto error = _stdcMathMulError(*hi, bHi, product) + (*hi * bLo + *lo * bHi);
+        auto sum = product + error;
+        *lo = error - (sum - product);
+        *hi = sum;
+    }
+
+    // stdc_log(x) as hi + lo with about 100 bits, for positive finite x. Used by pow.
+    private double _stdcMathLogDouble(double x, double* lo) {
+        enum ln2Hi = 6.93147180369123816490e-01; // ln(2) split in two, so e * ln2Hi is exact.
+        enum ln2Lo = 1.90821492927058770002e-10;
+
+        // x = m * 2^e with m in [stdc_sqrt(0.5), stdc_sqrt(2)].
+        auto e = 0;
+        if (x < 0x1p-1022) { x *= 0x1p54; e = -54; } // Subnormals.
+        ulong bits = *cast(ulong*) &x;
+        e += cast(int) ((bits >> 52) & 0x7FF) - 1023;
+        bits = (bits & 0xF_FFFF_FFFF_FFFF) | (1023UL << 52);
+        auto m = *cast(double*) &bits;
+        if (m > sqrt2) { m *= 0.5; e += 1; }
+
+        // s = f / (2 + f) with f = m - 1, as s + sLo. Then ln(m) = 2 * (s + s^3/3 + s^5/5 + ...).
+        auto f = m - 1.0; // Exact.
+        auto dHi = 2.0 + f;
+        auto dLo = f - (dHi - 2.0); // 2 + f == dHi + dLo exactly.
+        auto s = f / dHi;
+        auto p = s * dHi;
+        auto sLo = (((f - p) - _stdcMathMulError(s, dHi, p)) - s * dLo) / dHi;
+        // The s^3/3 term is still big enough to matter, so it gets extra precision too.
+        enum twoThirdsHi = 0.6666666666666666;
+        enum twoThirdsLo = 3.700743415417188e-17;
+        auto z = s * s;
+        auto zError = _stdcMathMulError(s, s, z);
+        auto cube = s * z;
+        auto cubeError = _stdcMathMulError(s, z, cube) + s * zError;
+        auto third = cube * twoThirdsHi; // 2s^3 / 3.
+        auto thirdError = _stdcMathMulError(cube, twoThirdsHi, third) + (cubeError * twoThirdsHi + cube * twoThirdsLo);
+        auto rest = 2.0 * s * z * z * (1.0 / 5 + z * (1.0 / 7 + z * (1.0 / 9 + z * (1.0 / 11 + z * (1.0 / 13
+            + z * (1.0 / 15 + z * (1.0 / 17 + z * (1.0 / 19 + z * (1.0 / 21 + z * (1.0 / 23 + z * (1.0 / 25)))))))))));
+
+        // e * ln2Hi + 2s + 2s^3/3 is added exactly (Knuth), everything small goes into the low part.
+        auto a = e * ln2Hi;
+        auto b = 2.0 * s;
+        auto hi = a + b;
+        auto v = hi - a;
+        auto low = (a - (hi - v)) + (b - v);
+        auto hi2 = hi + third;
+        v = hi2 - hi;
+        low += (hi - (hi2 - v)) + (third - v);
+        low += thirdError + 2.0 * sLo * (1.0 + z) + rest + e * ln2Lo; // The (1 + z) is sLo's effect on the s^3 term.
+        auto result = hi2 + low;
+        *lo = low - (result - hi2);
+        return result;
+    }
+
+    // x^n for integers, with double-double squaring so the error doesn't grow with n.
+    // Returns false when the numbers could get too big or small for that, and pow falls back to exp and log.
+    private bool _stdcMathPowInt(double x, long n, double* result) {
+        int e = void;
+        _stdcFrexp(x, &e);
+        auto k = cast(ulong) (n < 0 ? -n : n);
+        if (k * (cast(ulong) (e < 0 ? -e : e) + 1) > 900) return false;
+
+        auto hi = 1.0;
+        auto lo = 0.0;
+        auto baseHi = x;
+        auto baseLo = 0.0;
+        while (true) {
+            if (k & 1) _stdcMathMulDouble(&hi, &lo, baseHi, baseLo);
+            k >>= 1;
+            if (k == 0) break;
+            auto copyHi = baseHi;
+            auto copyLo = baseLo;
+            _stdcMathMulDouble(&baseHi, &baseLo, copyHi, copyLo);
+        }
+        if (n < 0) {
+            // 1 / (hi + lo), with one correction step.
+            auto q = 1.0 / hi;
+            auto p = q * hi;
+            auto residual = ((1.0 - p) - _stdcMathMulError(q, hi, p)) - q * lo;
+            *result = q + residual * q;
+        } else {
+            *result = hi + lo;
+        }
+        return true;
+    }
+
+    double stdc_pow(double x, double y) {
+        if (y == 0 || x == 1) return 1.0;
+        if (x != x || y != y) return double.nan;
+        auto ax = _stdcFabs(x);
+        if (_stdcIsInf(y)) {
+            if (ax == 1) return 1.0;
+            return (ax > 1) == (y > 0) ? double.infinity : 0.0;
         }
 
-        double stdc_remainder(double x, double y) {
-            if (y == 0) return x;
-            auto q = x / y;
-            auto n = cast(long) (q >= 0 ? q + 0.5 : q - 0.5);
-            return x - n * y;
+        auto isInt = _stdcFabs(y) < 0x1p53 && y == cast(double) cast(long) y;
+        auto isOdd = isInt && (cast(long) y & 1);
+        auto sign = (_stdcSignBit(x) && isOdd) ? -1.0 : 1.0;
+        if (ax == 0) return sign * (y > 0 ? 0.0 : double.infinity);
+        if (ax == double.infinity) return sign * (y > 0 ? double.infinity : 0.0);
+        if (x < 0 && !isInt && _stdcFabs(y) < 0x1p53) return double.nan; // Beyond 2^53 every double is an even integer.
+
+        if (isInt && _stdcFabs(y) < 0x1p31) {
+            auto n = cast(long) y;
+            if (n == 1) return x;
+            if (n == -1) return 1.0 / x;
+            if (n == 2) return x * x;
+            if (n == 3) return x * x * x; // Small powers stay plain for speed, within 2 ulp.
+            if (n == 4) { auto x2 = x * x; return x2 * x2; }
+            if (n == -2) return 1.0 / (x * x);
+            double result = void;
+            if (_stdcMathPowInt(x, n, &result)) return result;
         }
 
-        float stdc_fmodf(float x, float y)   => x - (cast(int) (x / y)) * y;
-        double stdc_fmod(double x, double y) => x - (cast(long) (x / y)) * y;
+        // x^y = e^(y * stdc_log(x)), with stdc_log(x) and the product kept in extra precision.
+        double logLo = void;
+        auto logHi = _stdcMathLogDouble(ax, &logLo);
+        auto z = y * logHi;
+        if (!(_stdcFabs(z) < 1000)) return sign * stdc_exp(z); // Overflow or underflow anyway.
+        auto zLo = _stdcMathMulError(y, logHi, z) + y * logLo;
+        auto r = stdc_exp(z);
+        if (r == 0 || _stdcIsInf(r)) return sign * r; // Adding to infinity or zero would give NaN (inf * 0).
+        return sign * (r + r * zLo);
+    }
 
-        float stdc_sinf(float x) {
-            while (x > pi)  x -= 2.0f * pi;
-            while (x < -pi) x += 2.0f * pi;
-            auto term = x;
-            auto sinX = x;
-            auto x2 = x * x;
-            foreach (i; 1 .. 11) {
-                term *= -x2 / ((2.0f * i) * (2.0f * i + 1.0f));
-                sinX += term;
+    float stdc_powf(float x, float y) {
+        return cast(float) stdc_pow(x, y);
+    }
+
+    double stdc_fmod(double x, double y) {
+        if (x != x || y != y || _stdcIsInf(x) || y == 0) return double.nan;
+        auto ax = _stdcFabs(x);
+        auto ay = _stdcFabs(y);
+        if (ax < ay) return x;
+
+        // Long division in binary. Every subtraction is exact.
+        auto r = ax;
+        auto d = ay;
+        while (d <= r * 0.5) d *= 2.0;
+        while (d >= ay) {
+            if (r >= d) r -= d;
+            d *= 0.5;
+        }
+        return x < 0 ? -r : r;
+    }
+
+    float stdc_fmodf(float x, float y) {
+        return cast(float) stdc_fmod(x, y);
+    }
+
+    double stdc_remainder(double x, double y) {
+        if (x != x || y != y || _stdcIsInf(x) || y == 0) return double.nan;
+        auto ay = _stdcFabs(y);
+        auto r = _stdcFabs(x);
+        if (ay <= double.max * 0.5) r = stdc_fmod(r, 2.0 * ay); // Now r is in [0, 2 * ay).
+
+        // Round to nearest, ties to even.
+        if (r > 0.5 * ay) {
+            r -= ay;
+            if (r >= 0.5 * ay) r -= ay;
+        }
+        return _stdcSignBit(x) ? -r : r;
+    }
+
+    float stdc_remainderf(float x, float y) {
+        return cast(float) stdc_remainder(x, y);
+    }
+
+    double stdc_atan(double x) {
+        if (x != x || x == 0) return x;
+        auto ax = _stdcFabs(x);
+        auto r = ax > 1 ? pi2 - _stdcMathAtanKernel(1.0 / ax, false) : _stdcMathAtanKernel(ax, false);
+        return x < 0 ? -r : r;
+    }
+
+    float stdc_atanf(float x) {
+        if (x != x || x == 0) return x;
+        double ax = _stdcFabs(x);
+        auto r = ax > 1 ? pi2 - _stdcMathAtanKernel(1.0 / ax, true) : _stdcMathAtanKernel(ax, true);
+        return cast(float) (x < 0 ? -r : r);
+    }
+
+    double stdc_atan2(double y, double x) {
+        if (x != x || y != y) return double.nan;
+        auto negY = _stdcSignBit(y);
+        if (_stdcIsInf(x) && _stdcIsInf(y)) {
+            auto r = x > 0 ? pi4 : 3.0 * pi4;
+            return negY ? -r : r;
+        }
+        if (x == 0) {
+            if (y == 0) {
+                auto r = _stdcSignBit(x) ? pi : 0.0;
+                return negY ? -r : r;
             }
-            return sinX;
+            return negY ? -pi2 : pi2;
         }
+        auto r = stdc_atan(y / x);
+        if (x < 0) r += negY ? -pi : pi;
+        return r;
+    }
 
-        double stdc_sin(double x) {
-            while (x > pi)  x -= 2.0 * pi;
-            while (x < -pi) x += 2.0 * pi;
-            auto term = x;
-            auto sinX = x;
-            auto x2 = x * x;
-            foreach (i; 1 .. 11) {
-                term *= -x2 / ((2.0 * i) * (2.0 * i + 1.0));
-                sinX += term;
-            }
-            return sinX;
-        }
+    float stdc_atan2f(float y, float x) {
+        return cast(float) stdc_atan2(y, x);
+    }
 
-        float stdc_cosf(float x) {
-            while (x > pi)  x -= 2.0f * pi;
-            while (x < -pi) x += 2.0f * pi;
-            auto term = 1.0f;
-            auto cosX = 1.0f;
-            auto x2 = x * x;
-            foreach (i; 1 .. 11) {
-                term *= -x2 / ((2.0f * i - 1.0f) * (2.0f * i));
-                cosX += term;
-            }
-            return cosX;
-        }
+    // stdc_asin(x) for |x| <= 0.5.
+    private double _stdcMathAsinPoly(double x) {
+        auto z = x * x;
+        return x + x * z * (0.1666666666666665 + z * (0.07500000000020764 + z * (0.044642857103423646
+            + z * (0.03038194736709848 + z * (0.02237204763174451 + z * (0.017355259955786323
+            + z * (0.013929652902326633 + z * (0.011875494382636922 + z * (0.0078029494773533175
+            + z * (0.01603551434914882 + z * (-0.010749050339697808 + z * 0.028169218060881414)))))))))));
+    }
 
-        double stdc_cos(double x) {
-            while (x > pi)  x -= 2.0 * pi;
-            while (x < -pi) x += 2.0 * pi;
-            auto term = 1.0;
-            auto cosX = 1.0;
-            auto x2 = x * x;
-            foreach (i; 1 .. 11) {
-                term *= -x2 / ((2.0 * i - 1.0) * (2.0 * i));
-                cosX += term;
-            }
-            return cosX;
+    private double _stdcMathAsinPolyF(double x) {
+        auto z = x * x;
+        return x + x * z * (0.16666672414795305 + z * (0.07498855072600821 + z * (0.04500138006991017
+            + z * (0.026554542206161328 + z * 0.038085023561092654))));
+    }
+
+    enum _stdcMathPio2Hi = 1.57079632679489655800e+00; // pi / 2 and pi split in two, for the subtractions below.
+    enum _stdcMathPio2Lo = 6.12323399573676603587e-17;
+    enum _stdcMathPiHi = 3.14159265358979311600e+00;
+    enum _stdcMathPiLo = 1.22464679914735317720e-16;
+
+    // Uses stdc_asin(x) = pi/2 - 2 * stdc_asin(stdc_sqrt((1 - x) / 2)) above 0.5, so the polynomial only sees [0, 0.5].
+    double stdc_asin(double x) {
+        if (x != x || x > 1 || x < -1) return double.nan;
+        auto ax = _stdcFabs(x);
+        if (ax <= 0.5) return _stdcMathAsinPoly(x);
+        auto s = stdc_sqrt((1.0 - ax) * 0.5);
+        auto r = _stdcMathPio2Hi - (2.0 * _stdcMathAsinPoly(s) - _stdcMathPio2Lo);
+        return x < 0 ? -r : r;
+    }
+
+    float stdc_asinf(float x) {
+        if (x != x || x > 1 || x < -1) return float.nan;
+        double ax = _stdcFabs(x);
+        if (ax <= 0.5) return cast(float) _stdcMathAsinPolyF(x);
+        auto s = stdc_sqrt((1.0 - ax) * 0.5);
+        auto r = pi2 - 2.0 * _stdcMathAsinPolyF(s);
+        return cast(float) (x < 0 ? -r : r);
+    }
+
+    double stdc_acos(double x) {
+        if (x != x || x > 1 || x < -1) return double.nan;
+        if (_stdcFabs(x) <= 0.5) return _stdcMathPio2Hi - (_stdcMathAsinPoly(x) - _stdcMathPio2Lo);
+        if (x > 0) return 2.0 * _stdcMathAsinPoly(stdc_sqrt((1.0 - x) * 0.5));
+        return _stdcMathPiHi - (2.0 * _stdcMathAsinPoly(stdc_sqrt((1.0 + x) * 0.5)) - _stdcMathPiLo);
+    }
+
+    float stdc_acosf(float x) {
+        if (x != x || x > 1 || x < -1) return float.nan;
+        double dx = x;
+        if (_stdcFabs(dx) <= 0.5) return cast(float) (pi2 - _stdcMathAsinPolyF(dx));
+        if (dx > 0) return cast(float) (2.0 * _stdcMathAsinPolyF(stdc_sqrt((1.0 - dx) * 0.5)));
+        return cast(float) (pi - 2.0 * _stdcMathAsinPolyF(stdc_sqrt((1.0 + dx) * 0.5)));
+    }
+
+    // Splits x into m * 2^exp, with |m| in [0.5, 1).
+    double _stdcFrexp(double x, int* exp) {
+        if (x == 0 || x != x || _stdcIsInf(x)) {
+            *exp = 0;
+            return x;
         }
+        auto e = 0;
+        if (_stdcFabs(x) < 0x1p-1022) { x *= 0x1p54; e = -54; } // Subnormals.
+        ulong bits = *cast(ulong*) &x;
+        e += cast(int) ((bits >> 52) & 0x7FF) - 1022;
+        bits = (bits & 0x800F_FFFF_FFFF_FFFFUL) | (1022UL << 52);
+        *exp = e;
+        return *cast(double*) &bits;
+    }
+
 
         float stdc_ceilf(float x)  => basicCeil(x);
         double stdc_ceil(double x) => basicCeil64(x);
@@ -2632,7 +3180,9 @@ private @trusted pragma(inline, true) {
         double stdc_floor(double x) => basicFloor64(x);
         float stdc_roundf(float x)  => basicRound(x);
         double stdc_round(double x) => basicRound64(x);
-    } else {
+    }
+} else {
+    private @trusted pragma(inline, true) {
         extern(C) pragma(mangle, "asinf") float stdc_asinf(float x);
         extern(C) pragma(mangle, "asin") double stdc_asin(double x);
         extern(C) pragma(mangle, "acosf") float stdc_acosf(float x);

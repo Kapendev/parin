@@ -1655,13 +1655,13 @@ struct MuContext {
     @trusted
     void drawText(MuFont font, IStr str, IVec2 pos, Rgba color) {
         MuCommandData* cmd;
+        if (str.length >= muMaxStrSize) assert(0, "String is too big. See `muMaxStrSize`."); // NOTE: Checked first, so nothing is reserved or clipped when it fails.
         IRect rect = IRect(pos.x, pos.y, textWidth(font, str), textHeight(font));
         MuClip clipped = checkClip(rect);
         if (clipped == MuClip.all ) return;
         if (clipped == MuClip.part) setClip(getClipRect());
         /* add command */
         cmd = pushCommand(MuCommand.text, MuTextCommand.sizeof + str.length);
-        if (str.length >= muMaxStrSize) assert(0, "String is too big. See `muMaxStrSize`.");
         jokaMemcpy(cmd.text.str.ptr, str.ptr, str.length);
         cmd.text.str.ptr[str.length] = '\0';
         cmd.text.len = cast(int) str.length;

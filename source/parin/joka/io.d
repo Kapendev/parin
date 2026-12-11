@@ -35,6 +35,7 @@ enum StdStream : ubyte {
 /// Basic print function that returns the bytes written.
 @trusted nothrow @nogc
 void basicPrint(IStr text, StdStream stream = StdStream.output, Sz* writtenCount = null) {
+    if (writtenCount) *writtenCount = 0;
     if (text.length == 0 || stream == StdStream.input) return;
     version (Emscripten) {
         auto targetStream = stream == StdStream.output ? stdc.stdout : stdc.stderr;
@@ -52,6 +53,7 @@ void basicPrint(IStr text, StdStream stream = StdStream.output, Sz* writtenCount
         buffer.copyChars(text);
         buffer[text.length] = '\0';
         wasm4.trace(buffer.ptr);
+        if (writtenCount) *writtenCount = text.length;
     } else {
         auto targetStream = stream == StdStream.output ? stdc.stdout : stdc.stderr;
         auto stdcBytes = stdc.fwrite(text.ptr, 1, text.length, targetStream);
@@ -221,7 +223,9 @@ Fault readFileIntoBuffer(L = LStr)(IStr path, ref L listBuffer, bool binaryMode)
     version (ReadWriteFileIsEmpty) {
         return Fault.some;
     } else {
-        auto file = stdc.fopen(toStrz(path).getOr(), binaryMode ? "rb" : "r");
+        auto pathStrz = toStrz(path);
+        if (!pathStrz.isSome) return Fault.overflow;
+        auto file = stdc.fopen(pathStrz.xx, binaryMode ? "rb" : "r");
         if (file == null) return Fault.cannotOpen;
 
         if (stdc.fseek(file, 0, stdc.SEEK_END) != 0) {
@@ -245,9 +249,18 @@ Fault readFileIntoBuffer(L = LStr)(IStr path, ref L listBuffer, bool binaryMode)
             }
         }
         listBuffer.resizeBlank(fileSize);
-        if (stdc.fread(listBuffer.items.ptr, 1, fileSize, file) != fileSize) {
+        if (listBuffer.length != cast(Sz) fileSize) {
             stdc.fclose(file);
-            return Fault.cannotRead;
+            return Fault.overflow;
+        }
+        auto readCount = stdc.fread(listBuffer.items.ptr, 1, fileSize, file);
+        if (readCount != cast(Sz) fileSize) {
+            // NOTE: In text mode, some platforms convert line endings, so fewer bytes than the file size can be a valid read.
+            if (binaryMode || stdc.ferror(file) != 0) {
+                stdc.fclose(file);
+                return Fault.cannotRead;
+            }
+            listBuffer.resizeBlank(readCount);
         }
         if (stdc.fclose(file) != 0) return Fault.cannotClose;
         return Fault.none;
@@ -269,6 +282,7 @@ Fault readBytesIntoBuffer(L = LStr)(IStr path, ref L listBuffer) {
 Maybe!LStr readFile(IStr path, bool binaryMode) {
     LStr value;
     auto fault = readFileIntoBuffer(path, value, binaryMode);
+    if (fault) value.free();
     auto result = Maybe!LStr(value, fault);
     return result;
 }
@@ -291,7 +305,9 @@ Fault writeFile(IStr path, IStr text, bool binaryMode) {
     version (ReadWriteFileIsEmpty) {
         return Fault.some;
     } else {
-        auto file = stdc.fopen(toStrz(path).getOr(), binaryMode ? "wb" : "w");
+        auto pathStrz = toStrz(path);
+        if (!pathStrz.isSome) return Fault.overflow;
+        auto file = stdc.fopen(pathStrz.xx(), binaryMode ? "wb" : "w");
         if (file == null) return Fault.cannotOpen;
         if (stdc.fwrite(text.ptr, char.sizeof, text.length, file) != text.length) {
             stdc.fclose(file);
@@ -320,4 +336,20 @@ Fault writeBytes(IStr path, IStr bytes) {
 unittest {
     assert(readText("").isSome == false);
     assert(writeText("", "") != Fault.none);
+}
+
+// Round trip and failure test.
+version (ReadWriteFileIsEmpty) {} else unittest {
+    enum path = "/tmp/joka_io_test.txt";
+    version (Posix) {
+        assert(writeBytes(path, "hello\nworld") == Fault.none);
+        auto data = readBytes(path);
+        assert(data.isSome);
+        assert(data.xx.items == "hello\nworld");
+        data.xx.free();
+        // A path that is too long must fail and not crash.
+        char[defaultAsciiBufferSize + 8] longPath = 'a';
+        assert(readBytes(longPath[]).isSome == false);
+        assert(writeBytes(longPath[], "") == Fault.overflow);
+    }
 }

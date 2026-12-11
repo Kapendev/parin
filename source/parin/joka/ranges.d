@@ -302,7 +302,7 @@ struct ArgTokenRange {
 
     ArgToken front() {
         auto cleanArg = args[0].trim();
-        auto equalIndex = cleanArg.findEnd("=");
+        auto equalIndex = cleanArg.findStart("="); // NOTE: The first `=` splits the name from the value, so values can contain `=`.
         if (cleanArg.length == 0) return ArgToken();
         else if (cleanArg == "-") return ArgToken(ArgType.singleItem, "-", "");
         else if (cleanArg == "--") return ArgToken(ArgType.singleItem, "--", "");
@@ -603,5 +603,14 @@ unittest {
                 assert(token.value == "4");
                 break;
         }
+    }
+}
+
+// Arg value test.
+unittest {
+    foreach (token; argTokens("--define=a=b")) {
+        assert(token.type == ArgType.longOption);
+        assert(token.name == "define");
+        assert(token.value == "a=b");
     }
 }

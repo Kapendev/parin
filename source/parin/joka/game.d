@@ -151,6 +151,50 @@ enum Flip : ubyte {
     xy,   /// Flipped along both X and Y axes.
 }
 
+// Tile map range test.
+unittest {
+    auto map = GTileMap!8(5, 5, 16, 16);
+    map.position = Vec2(100, 50);
+    scope (exit) map.free();
+    map.clear();
+    map[3, 4] = 7;
+
+    // A view in the middle.
+    Sz count = 0;
+    foreach (point; map.gridPoints(Vec2(100 + 32, 50 + 32), Vec2(100 + 48, 50 + 48))) {
+        assert(point.x >= 2 && point.x <= 4 && point.y >= 2 && point.y <= 4);
+        count += 1;
+    }
+    assert(count == 9);
+
+    // The tiles must be in world space.
+    count = 0;
+    foreach (tile; map.tiles(Vec2(100 + 32, 50 + 32), Vec2(100 + 48, 50 + 48))) {
+        if (tile.id == 7) assert(tile.position == Vec2(100 + 4 * 16, 50 + 3 * 16));
+        count += 1;
+    }
+    assert(count == 9);
+
+    // A map without size has nothing to iterate.
+    GTileMap!8 emptyMap;
+    count = 0;
+    foreach (point; emptyMap.gridPoints(Vec2(0), Vec2(100))) count += 1;
+    assert(count == 0);
+
+    // Broken TMX files must fail and not crash.
+    GTileMap!8 tmxMap;
+    scope (exit) tmxMap.free();
+    assert(tmxMap.parseTmx("<map tilewidth>\n") == Fault.invalid);
+    assert(tmxMap.parseTmx("<map tilewidth=\"16\n") == Fault.invalid);
+    assert(tmxMap.parseTmx("<map tilewidth=\"16\" tileheight=\"16\">\n<data encoding=\"csv\">\n1,2\n3,4\n") == Fault.invalid);
+    tmxMap.free();
+    tmxMap = GTileMap!8();
+    assert(tmxMap.parseTmx("<map tilewidth=\"16\" tileheight=\"8\">\n<data encoding=\"csv\">\n1,2,\n3,4\n</data>\n</map>\n") == Fault.none);
+    assert(tmxMap.tileWidth == 16 && tmxMap.tileHeight == 8);
+    assert(tmxMap.rowCount == 2 && tmxMap.colCount == 2);
+    assert(tmxMap[1, 1] == 3);
+}
+
 @safe nothrow @nogc:
 
 /// A tile with a texture atlas id, size, and position.
@@ -489,22 +533,32 @@ struct GTileMap(Sz N) {
                     auto isWidthWord = word.startsWith("tilewidth");
                     auto isHeightWord = word.startsWith("tileheight");
                     if (!isWidthWord && !isHeightWord) continue;
-                    auto value = word.split("=")[1][1 .. $ - 1].toSigned(); // NOTE: Removes `"` with `[1 .. $ - 1]`.
+                    auto equalIndex = word.findStart("=");
+                    if (equalIndex == -1) return Fault.invalid;
+                    auto valueText = word[equalIndex + 1 .. $];
+                    if (!valueText.startsWith("\"")) return Fault.invalid;
+                    valueText = valueText[1 .. $];
+                    auto quoteIndex = valueText.findStart("\"");
+                    if (quoteIndex == -1) return Fault.invalid;
+                    auto value = valueText[0 .. quoteIndex].toSigned();
                     if (value.isNone) return Fault.invalid;
                     if (isWidthWord) tileWidth = cast(short) value.xx;
                     if (isHeightWord) tileHeight = cast(short) value.xx;
                 }
             } else if (isDataStartLine) {
                 Sz csvStart, csvEnd;
+                auto hasCsvEnd = false;
                 tmxLine = view.skipLine();
                 csvStart = tmxLine.ptr - tmx.ptr;
                 while (view.length) {
                     tmxLine = view.skipLine().trimStart();
                     if (tmxLine.startsWith("</")) {
                         csvEnd = tmxLine.ptr - tmx.ptr;
+                        hasCsvEnd = true;
                         break;
                     }
                 }
+                if (!hasCsvEnd || csvEnd < csvStart) return Fault.invalid;
                 if (parseCsv(tmx[csvStart .. csvEnd], layerId, true, file, line)) return Fault.invalid;
                 layerId += 1;
             }
@@ -580,7 +634,7 @@ struct GTileMap(Sz N) {
             GVec2!T position;
 
             bool empty() {
-                return position.x > last.x || position.y > last.y;
+                return colCount == 0 || position.x > last.x || position.y > last.y;
             }
 
             IVec2 front() {
@@ -589,7 +643,7 @@ struct GTileMap(Sz N) {
 
             void popFront() {
                 position.x += 1;
-                if (position.x >= colCount) {
+                if (position.x > last.x) {
                     position.x = first.x;
                     position.y += 1;
                 }
@@ -629,19 +683,20 @@ struct GTileMap(Sz N) {
             GVec2!T position;
             short width;
             short height;
+            Vec2 mapPosition;
             TileMapLayer* layer;
 
             bool empty() {
-                return position.x > last.x || position.y > last.y;
+                return colCount == 0 || position.x > last.x || position.y > last.y;
             }
 
             Tile front() {
-                return Tile(width, height, (*layer)[position.y, position.x], Vec2(position.x * width, position.y * height));
+                return Tile(width, height, (*layer)[position.y, position.x], mapPosition + Vec2(position.x * width, position.y * height));
             }
 
             void popFront() {
                 position.x += 1;
-                if (position.x >= colCount) {
+                if (position.x > last.x) {
                     position.x = first.x;
                     position.y += 1;
                 }
@@ -664,6 +719,7 @@ struct GTileMap(Sz N) {
             firstGridPoint,
             tileWidth,
             tileHeight,
+            position,
             &layers[layerId],
         );
     }

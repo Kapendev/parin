@@ -206,7 +206,7 @@ bool parseBuildInfoValue(T)(IStr value, ref T field) {
 /// Example: `parseBuildInfo("age: 69\ncount: 42", info)` sets `info.age` and `info.count`.
 @trusted
 void parseBuildInfo(T)(IStr content, ref T info) if (is(T == struct)) {
-    bool[T.tupleof.length] wasSet = void;
+    bool[T.tupleof.length] wasSet;
     foreach (line; content.byLine(true)) {
         static foreach (i, m; T.tupleof) {
             if (line.buildInfoLineHasKey(m.stringof)) wasSet[i] = !parseBuildInfoValue(line.buildInfoFromLine(m.stringof.length), info.tupleof[i]);

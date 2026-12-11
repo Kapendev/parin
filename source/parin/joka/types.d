@@ -802,22 +802,32 @@ pragma(inline, true) @safe nothrow @nogc {
         return max(x, a).min(b);
     }
 
+    // NOTE: Floats this big (or NaN) are already whole numbers, and casting them to an integer would overflow.
+    bool _isWholeOrNan(float x) {
+        return x != x || x >= 8388608.0f || x <= -8388608.0f;
+    }
+
+    bool _isWholeOrNan64(double x) {
+        return x != x || x >= 4503599627370496.0 || x <= -4503599627370496.0;
+    }
+
     /// Returns the floor of `x` using a basic cast-based implementation.
     float basicFloor(float x) {
-        return (x <= 0.0f && (cast(float) cast(int) x) != x)
-            ? (cast(float) cast(int) x) - 1.0f
-            : (cast(float) cast(int) x);
+        if (_isWholeOrNan(x)) return x;
+        auto truncated = cast(float) cast(int) x;
+        return (x < 0.0f && truncated != x) ? truncated - 1.0f : truncated;
     }
 
     /// Returns the floor of `x` using a basic cast-based implementation.
     double basicFloor64(double x) {
-        return (x <= 0.0 && (cast(double) cast(long) x) != x)
-            ? (cast(double) cast(long) x) - 1.0
-            : (cast(double) cast(long) x);
+        if (_isWholeOrNan64(x)) return x;
+        auto truncated = cast(double) cast(long) x;
+        return (x < 0.0 && truncated != x) ? truncated - 1.0 : truncated;
     }
 
     /// Returns the nearest integer to `x` using a basic cast-based implementation.
     float basicRound(float x) {
+        if (_isWholeOrNan(x)) return x;
         return (x <= 0.0f)
             ? cast(float) cast(int) (x - 0.5f)
             : cast(float) cast(int) (x + 0.5f);
@@ -825,6 +835,7 @@ pragma(inline, true) @safe nothrow @nogc {
 
     /// Returns the nearest integer to `x` using a basic cast-based implementation.
     double basicRound64(double x) {
+        if (_isWholeOrNan64(x)) return x;
         return (x <= 0.0)
             ? cast(double) cast(long) (x - 0.5)
             : cast(double) cast(long) (x + 0.5);
@@ -832,16 +843,16 @@ pragma(inline, true) @safe nothrow @nogc {
 
     /// Returns the ceiling of `x` using a basic cast-based implementation.
     float basicCeil(float x) {
-        return (x <= 0.0f || (cast(float) cast(int) x) == x)
-            ? (cast(float) cast(int) x)
-            : (cast(float) cast(int) x) + 1.0f;
+        if (_isWholeOrNan(x)) return x;
+        auto truncated = cast(float) cast(int) x;
+        return (x > 0.0f && truncated != x) ? truncated + 1.0f : truncated;
     }
 
     /// Returns the ceiling of `x` using a basic cast-based implementation.
     double basicCeil64(double x) {
-        return (x <= 0.0 || (cast(double) cast(long) x) == x)
-            ? (cast(double) cast(long) x)
-            : (cast(double) cast(long) x) + 1.0;
+        if (_isWholeOrNan64(x)) return x;
+        auto truncated = cast(double) cast(long) x;
+        return (x > 0.0 && truncated != x) ? truncated + 1.0 : truncated;
     }
 }
 
@@ -1339,6 +1350,7 @@ IStr fmtIntoBufferWithStrs(Str buffer, IStr fmtStr, IStr[] args...) {
             fmtStrIndex += 2;
             argIndex += 1;
         } else {
+            if (resultLength >= result.length) return buffer[0 .. 0];
             result[resultLength] = c1;
             resultLength += 1;
             fmtStrIndex += 1;
@@ -1717,10 +1729,13 @@ bool endsWith(IStr str, char end) {
 int countItem(IStr str, IStr item) {
     int result = 0;
     if (str.length < item.length || item.length == 0) return result;
-    foreach (i; 0 .. str.length - item.length) {
+    Sz i = 0;
+    while (i + item.length <= str.length) {
         if (str[i .. i + item.length] == item) {
             result += 1;
-            i += item.length - 1;
+            i += item.length;
+        } else {
+            i += 1;
         }
     }
     return result;
@@ -1882,14 +1897,12 @@ Fault copyStr(ref Str str, IStr source, Sz startIndex = 0) {
 /// Writes into the buffer and returns the result.
 IStr concatIntoBuffer(Str buffer, IStr[] args...) {
     if (args.length == 0) return ".";
-    auto result = buffer;
-    auto length = 0;
-    foreach (i, arg; args) {
-        result.copyChars(arg, length);
+    Sz length = 0;
+    foreach (arg; args) {
+        if (buffer.copyChars(arg, length)) return buffer[0 .. 0];
         length += arg.length;
     }
-    result = result[0 .. length];
-    return result;
+    return buffer[0 .. length];
 }
 
 /// Concatenates the strings using a static buffer and returns the result.
@@ -1911,6 +1924,12 @@ IStr[] split(IStr str, IStr sep) {
     bufferIndex = (bufferIndex + 1) % buffers.length;
     auto length = 0;
     while (str.length != 0) {
+        // The last slot keeps the rest of the string, so nothing writes outside the buffer.
+        if (length == buffers[bufferIndex].length - 1) {
+            buffers[bufferIndex][length] = str;
+            length += 1;
+            break;
+        }
         buffers[bufferIndex][length] = str.skipValue(sep);
         length += 1;
     }
@@ -1964,9 +1983,12 @@ IStr pathDirName(IStr path, PathSepStyle style = PathSepStyle.native) {
 
 /// Returns the extension of the path.
 IStr pathExtName(IStr path) {
-    auto end = findEnd(path, ".");
-    if (end == -1) return "";
-    else return path[end .. $];
+    // Only the last path item can have an extension, so a dot before a separator does not count.
+    foreach_reverse (i, c; path) {
+        if (c == '/' || c == '\\') break;
+        if (c == '.') return path[i .. $];
+    }
+    return "";
 }
 
 /// Returns the base name of the path.
@@ -1979,7 +2001,8 @@ IStr pathBaseName(IStr path, PathSepStyle style = PathSepStyle.native) {
 
 /// Returns the base name of the path without the extension.
 IStr pathBaseNameNoExt(IStr path) {
-    return path.pathBaseName[0 .. $ - path.pathExtName.length];
+    auto baseName = path.pathBaseName;
+    return baseName[0 .. $ - baseName.pathExtName.length];
 }
 
 /// Removes path separators from the beginning of the path.
@@ -2018,6 +2041,7 @@ IStr pathFmt(IStr path, PathSepStyle style = PathSepStyle.native) {
     if (path.length == 0) return ".";
     bufferIndex = (bufferIndex + 1) % buffers.length;
     auto bufferSlice = buffers[bufferIndex][];
+    if (path.length > bufferSlice.length) return bufferSlice[0 .. 0];
     auto pair = pathSepStrPair(style);
     foreach (i, c; path) bufferSlice[i] = c == pair.b[0] ? pair.a[0] : c;
     return bufferSlice[0 .. path.length];
@@ -2037,45 +2061,33 @@ IStr pathConcat(PathSepStyle style, IStr[] args...) {
     bufferIndex = (bufferIndex + 1) % buffers.length;
     auto bufferSlice = buffers[bufferIndex][];
     auto pair = pathSepStrPair(style);
-    auto length = 0;
-    auto isFirst = true;
-    foreach (i, arg; args) {
+    Sz length = 0;
+    foreach (arg; args) {
         if (arg.length == 0) continue;
-        auto cleanArg = arg;
-        if (cleanArg[0] == pair.a[0] || cleanArg[0] == pair.b[0]) {
-            cleanArg = cleanArg.pathTrimStart();
-            if (isFirst) {
-                bufferSlice[length] = pair.a[0];
-                length += 1;
-            }
+        auto isRooted = arg[0] == pair.a[0] || arg[0] == pair.b[0];
+        auto cleanArg = arg.pathTrimStart(style).pathTrimEnd(style);
+        // A rooted first path keeps its root.
+        if (length == 0 && isRooted) {
+            bufferSlice[0] = pair.a[0];
+            length = 1;
         }
-        cleanArg = cleanArg.pathTrimEnd();
-        bufferSlice.copyChars(cleanArg, length);
-        length += cleanArg.length;
-        if (i != args.length - 1) {
+        if (cleanArg.length == 0) continue;
+        // Separators go between paths, never at the end.
+        if (length != 0 && bufferSlice[length - 1] != pair.a[0]) {
+            if (length >= bufferSlice.length) return bufferSlice[0 .. 0];
             bufferSlice[length] = pair.a[0];
             length += 1;
         }
-        isFirst = false;
+        if (bufferSlice.copyChars(cleanArg, length)) return bufferSlice[0 .. 0];
+        length += cleanArg.length;
     }
     if (length == 0) return ".";
     return bufferSlice[0 .. length];
 }
 
 /// Splits the path using a static buffer and returns the result.
-@trusted
 IStr[] pathSplit(IStr str, PathSepStyle style = PathSepStyle.native) {
-    static IStr[defaultAsciiBufferSize][defaultAsciiBufferCountForSlices] buffers = void;
-    static byte bufferIndex = 0;
-
-    bufferIndex = (bufferIndex + 1) % buffers.length;
-    auto pair = pathSepStrPair(style);
-    auto length = 0;
-    while (str.length != 0) {
-        buffers[bufferIndex][length] = str.skipValue(pair.a);
-        length += 1;
-    }
-    return buffers[bufferIndex][0 .. length];
+    return split(str, pathSepStrPair(style).a);
 }
 
 /// Skips over the next occurrence of the specified separator in the string, returning the substring before the separator and updating the input string to start after the separator.
@@ -2086,7 +2098,7 @@ IStr skipValue(ref inout(char)[] str, IStr sep, bool canSkipExtra = false) {
         return result;
     }
 
-    foreach (i; 0 .. str.length - sep.length) {
+    foreach (i; 0 .. str.length - sep.length + 1) {
         if (str[i .. i + sep.length] == sep) {
             auto result = str[0 .. i];
             str = str[i + sep.length .. $];
@@ -2098,7 +2110,6 @@ IStr skipValue(ref inout(char)[] str, IStr sep, bool canSkipExtra = false) {
     }
 
     auto result = str;
-    if (str[$ - sep.length .. $] == sep) result = str[0 .. $ - 1];
     str = str[$ .. $];
     return result;
 }
@@ -2202,63 +2213,140 @@ IStr signedToStr(long value) {
     return result;
 }
 
-/// Converts the double value to its string representation with the specified precision.
-IStr floatingToStr(double value, uint precision = 2) {
-    static char[64] buffer = void;
+private enum floatingMaxPrecision = 200; // The biggest number of digits after the dot. Bigger values are lowered to this.
+private enum floatingMaxDigits = 15;     // A double holds this many decimal digits for sure. The digits after them are always 0.
+private enum floatingBufferSize = 512;   // 1 sign + 309 integer digits + 1 dot + 200 fraction digits fit.
+private enum floatingDigitPairs = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899";
+private immutable double[23] floatingPowersOfTen = [1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22]; // Exact in a double.
 
-    if (value.isNan) return "nan";
-    if (precision == 0) return signedToStr(cast(long) value);
-
-    auto result = buffer[];
-    auto cleanNumber = value;
-    auto rightDigitCount = 0;
-    while (cleanNumber != cast(double) (cast(long) cleanNumber)) {
-        rightDigitCount += 1;
-        cleanNumber *= 10;
-    }
-
-    // Add extra zeros at the end if needed.
-    // I do this because it makes it easier to remove the zeros later.
-    if (precision > rightDigitCount) {
-        foreach (j; 0 .. precision - rightDigitCount) {
-            rightDigitCount += 1;
-            cleanNumber *= 10;
-        }
-    }
-
-    // Digits go in the buffer from right to left.
-    auto cleanNumberStr = signedToStr(cast(long) cleanNumber);
-    auto i = result.length;
-    // Check two cases: 0.NN, N.NN
-    if (cast(long) value == 0) {
-        if (value < 0.0) {
-            cleanNumberStr = cleanNumberStr[1 .. $];
-        }
-        i -= cleanNumberStr.length;
-        result.copyChars(cleanNumberStr, i);
-        foreach (j; 0 .. rightDigitCount - cleanNumberStr.length) {
-            i -= 1;
-            result[i] = '0';
-        }
+// Writes the digits of the value right to left, ending at the index `end`, and returns the new start index.
+size_t _writeUnsignedDigits(char[] buffer, size_t end, ulong value) {
+    auto i = end;
+    while (value >= 100) {
+        auto quotient = value / 100;
+        auto pair = cast(size_t) (value - quotient * 100) * 2;
         i -= 2;
-        result.copyChars("0.", i);
-        if (value < 0.0) {
-            i -= 1;
-            result[i] = '-';
-        }
+        buffer[i] = floatingDigitPairs[pair];
+        buffer[i + 1] = floatingDigitPairs[pair + 1];
+        value = quotient;
+    }
+    if (value >= 10) {
+        auto pair = cast(size_t) value * 2;
+        i -= 2;
+        buffer[i] = floatingDigitPairs[pair];
+        buffer[i + 1] = floatingDigitPairs[pair + 1];
     } else {
-        i -= rightDigitCount;
-        result.copyChars(cleanNumberStr[$ - rightDigitCount .. $], i);
         i -= 1;
-        result[i] = '.';
-        i -= cleanNumberStr.length - rightDigitCount;
-        result.copyChars(cleanNumberStr[0 .. $ - rightDigitCount], i);
+        buffer[i] = cast(char) ('0' + value);
     }
-    // Remove extra zeros at the end if needed.
-    if (precision < rightDigitCount) {
-        result = result[0 .. cast(Sz) ($ - rightDigitCount + precision)];
+    return i;
+}
+
+/// Converts the double value to its string representation with the specified precision.
+/// The digits are cut off, not rounded, and there are always exactly `precision` of them after the dot.
+/// A precision of 0 gives just the integer part. The digits after the 15th are zeros, and the precision is limited to 200.
+/// A value that is a hair below a decimal number (like `0.57`, which is stored as `0.56999...`) counts as that number.
+/// Big numbers have all their digits. The special values are "nan", "inf" and "-inf".
+@trusted
+IStr floatingToStr(double value, uint precision = 2) {
+    static char[floatingBufferSize] buffer = void;
+
+    if (value != value) return "nan";
+    auto isNegative = ((*cast(ulong*) &value) >> 63) != 0;
+    auto absValue = isNegative ? -value : value;
+    if (absValue == double.infinity) return isNegative ? "-inf" : "inf";
+    if (precision > floatingMaxPrecision) precision = floatingMaxPrecision;
+
+    auto i = buffer.length; // Digits go in the buffer from right to left.
+    if (absValue >= 0x1p64) {
+        // Too big for 64 bits, and a whole number. The digits come from repeated division by 10^9.
+        if (precision != 0) {
+            foreach (j; i - precision .. i) buffer[j] = '0';
+            i -= precision + 1;
+            buffer[i] = '.';
+        }
+        auto bits = *cast(ulong*) &absValue;
+        auto mantissa = (bits & 0xF_FFFF_FFFF_FFFFUL) | (1UL << 52);
+        auto exponent = cast(size_t) ((bits >> 52) & 0x7FF) - 1075; // At least 12.
+        uint[34] words = 0;
+        auto wordIndex = exponent / 32;
+        auto shift = cast(uint) (exponent % 32);
+        auto lo = (mantissa & 0xFFFF_FFFFUL) << shift;
+        auto hi = (mantissa >> 32) << shift;
+        auto mid = (lo >> 32) + (hi & 0xFFFF_FFFFUL);
+        words[wordIndex] = cast(uint) lo;
+        words[wordIndex + 1] = cast(uint) mid;
+        words[wordIndex + 2] = cast(uint) ((mid >> 32) + (hi >> 32));
+        auto wordCount = wordIndex + 3;
+        while (words[wordCount - 1] == 0) wordCount -= 1;
+        while (wordCount != 0) {
+            ulong remainder = 0;
+            foreach_reverse (j; 0 .. wordCount) {
+                auto current = (remainder << 32) | words[j];
+                words[j] = cast(uint) (current / 1_000_000_000UL);
+                remainder = current % 1_000_000_000UL;
+            }
+            while (wordCount != 0 && words[wordCount - 1] == 0) wordCount -= 1;
+            if (wordCount == 0) {
+                i = _writeUnsignedDigits(buffer, i, remainder); // The last chunk has no leading zeros.
+            } else {
+                foreach (_; 0 .. 9) {
+                    i -= 1;
+                    buffer[i] = cast(char) ('0' + remainder % 10);
+                    remainder /= 10;
+                }
+            }
+        }
+        if (isNegative) {
+            i -= 1;
+            buffer[i] = '-';
+        }
+        return buffer[i .. $];
     }
-    return result[i .. $];
+
+    auto integerPart = cast(ulong) absValue;
+    ulong fractionDigits = 0;
+    if (precision != 0) {
+        auto digitCount = precision < floatingMaxDigits ? precision : floatingMaxDigits;
+        auto scale = floatingPowersOfTen[digitCount];
+        auto scaledValue = absValue * scale;
+        auto scaledFraction = (absValue - cast(double) integerPart) * scale; // The subtraction is exact.
+        // The number is known up to about one `double` step. A fraction that is that close below a whole digit is that digit.
+        // Not done when the digits are so many that one step is not small anymore.
+        if (scaledValue < 0x1p50) scaledFraction += scaledValue * 0x1p-52;
+        fractionDigits = cast(ulong) scaledFraction;
+        if (fractionDigits >= cast(ulong) scale) {
+            integerPart += 1;
+            fractionDigits -= cast(ulong) scale;
+        }
+        if (precision > digitCount) {
+            foreach (j; i - (precision - digitCount) .. i) buffer[j] = '0';
+            i -= precision - digitCount;
+        }
+        auto left = digitCount;
+        auto rest = fractionDigits;
+        while (left >= 2) {
+            auto quotient = rest / 100;
+            auto pair = cast(size_t) (rest - quotient * 100) * 2;
+            i -= 2;
+            buffer[i] = floatingDigitPairs[pair];
+            buffer[i + 1] = floatingDigitPairs[pair + 1];
+            rest = quotient;
+            left -= 2;
+        }
+        if (left == 1) {
+            i -= 1;
+            buffer[i] = cast(char) ('0' + rest);
+        }
+        i -= 1;
+        buffer[i] = '.';
+    }
+    i = _writeUnsignedDigits(buffer, i, integerPart);
+    if (isNegative && (integerPart != 0 || fractionDigits != 0)) {
+        i -= 1;
+        buffer[i] = '-';
+    }
+    return buffer[i .. $];
 }
 
 /// Converts the C string to a string.
@@ -2288,27 +2376,43 @@ Maybe!bool toBool(IStr str, bool isFullNameOnly = false, bool isUpperOnly = fals
     }
 }
 
-/// Converts the string to a ulong.
+/// Converts the string to a ulong. A leading `+` and `_` separators are allowed.
+@trusted
 Maybe!ulong toUnsigned(IStr str) {
-    if (str.length == 0 || str.length >= 18) {
-        return Maybe!ulong(Fault.overflow);
-    } else {
-        if (str.length == 1 && str[0].isSymbol) {
+    if (str.length == 0) return Maybe!ulong(Fault.overflow);
+    auto ptr = str.ptr;
+    auto end = ptr + str.length;
+    if (*ptr == '+') {
+        ptr += 1;
+        if (ptr == end) return Maybe!ulong(Fault.invalid);
+    } else if (str.length == 1 && str[0].isSymbol) {
+        return Maybe!ulong(Fault.invalid);
+    }
+    ulong value = 0;
+    // Up to 19 characters can never overflow a ulong, so no checks are needed there.
+    auto safeEnd = (end - ptr) > 19 ? ptr + 19 : end;
+    while (ptr != safeEnd) {
+        auto c = *ptr;
+        auto digit = cast(uint) c - '0';
+        if (digit < 10) {
+            value = value * 10 + digit;
+        } else if (c != '_') {
             return Maybe!ulong(Fault.invalid);
         }
-        ulong value = 0;
-        ulong level = 1;
-        foreach_reverse (i, c; str[(str[0] == '+' ? 1 : 0) .. $]) {
-            if (c == '_') {
-            } else if (isDigit(c)) {
-                value += (c - '0') * level;
-                level *= 10;
-            } else {
-                return Maybe!ulong(Fault.invalid);
-            }
-        }
-        return Maybe!ulong(value);
+        ptr += 1;
     }
+    while (ptr != end) {
+        auto c = *ptr;
+        auto digit = cast(uint) c - '0';
+        if (digit < 10) {
+            if (value > (ulong.max - digit) / 10) return Maybe!ulong(Fault.overflow);
+            value = value * 10 + digit;
+        } else if (c != '_') {
+            return Maybe!ulong(Fault.invalid);
+        }
+        ptr += 1;
+    }
+    return Maybe!ulong(value);
 }
 
 /// Converts the character to a ulong.
@@ -2320,13 +2424,19 @@ Maybe!ulong toUnsigned(char c) {
     }
 }
 
-/// Converts the string to a long.
+/// Converts the string to a long. A leading `-` or `+` and `_` separators are allowed.
 Maybe!long toSigned(IStr str) {
-    if (str.length == 0 || str.length >= 18) {
-        return Maybe!long(Fault.overflow);
+    if (str.length == 0) return Maybe!long(Fault.overflow);
+    auto isNegative = str[0] == '-';
+    auto temp = toUnsigned(str[(isNegative ? 1 : 0) .. $]);
+    if (temp.fault) return Maybe!long(temp.fault);
+    auto value = temp.xx;
+    if (isNegative) {
+        if (value > cast(ulong) long.max + 1) return Maybe!long(Fault.overflow);
+        return Maybe!long(cast(long) (0 - value));
     } else {
-        auto temp = toUnsigned(str[(str[0] == '-' ? 1 : 0) .. $]);
-        return Maybe!long(str[0] == '-' ? -temp.xx : temp.xx, temp.fault);
+        if (value > long.max) return Maybe!long(Fault.overflow);
+        return Maybe!long(cast(long) value);
     }
 }
 
@@ -2340,28 +2450,201 @@ Maybe!long toSigned(char c) {
 }
 
 /// Converts the string to a double.
+/// It reads what `floatingToStr` writes: an optional sign, digits with a dot between them, "nan", and "inf" or "-inf".
+/// Digits can have `_` in them. The result is the nearest double, like `strtod` gives, for any number of digits.
+/// Short numbers take a fast path, and long ones or very big and small ones use slower big integer math.
 Maybe!double toFloating(IStr str) {
+    if (str.length == 0) return Maybe!double(Fault.overflow);
     if (str == "nan" || str == "NaN" || str == "NAN") return Maybe!double(double.nan);
-    auto dotIndex = findStart(str, ".");
-    if (dotIndex == -1) {
-        auto temp = toSigned(str);
-        return Maybe!double(temp.xx, temp.fault);
-    } else {
-        auto left = toSigned(str[0 .. dotIndex]);
-        auto right = toSigned(str[dotIndex + 1 .. $]);
-        if (left.isNone || right.isNone) {
-            return Maybe!double(Fault.invalid);
-        } else if (str[dotIndex + 1] == '-' || str[dotIndex + 1] == '+') {
-            return Maybe!double(Fault.invalid);
+    auto isNegative = str[0] == '-';
+    auto text = (str[0] == '-' || str[0] == '+') ? str[1 .. $] : str;
+    if (text == "inf" || text == "Inf" || text == "INF") return Maybe!double(isNegative ? -double.infinity : double.infinity);
+
+    // The number is `mantissa * 10^exponent`. The mantissa keeps the first 19 digits.
+    ulong mantissa = 0;
+    auto exponent = 0;
+    auto hasDot = false;
+    auto isSticky = false; // There are nonzero digits after the first 19.
+    Sz integerDigitCount = 0;
+    Sz fractionDigitCount = 0;
+    foreach (c; text) {
+        if (c == '_') continue;
+        if (c == '.') {
+            if (hasDot) return Maybe!double(Fault.invalid);
+            hasDot = true;
+            continue;
+        }
+        if (!isDigit(c)) return Maybe!double(Fault.invalid);
+        if (hasDot) fractionDigitCount += 1;
+        else integerDigitCount += 1;
+        if (mantissa < 1_000_000_000_000_000_000UL) {
+            mantissa = mantissa * 10 + (c - '0');
+            if (hasDot) exponent -= 1;
         } else {
-            auto sign = str[0] == '-' ? -1 : 1;
-            auto level = 10;
-            foreach (i; 1 .. str[dotIndex + 1 .. $].length) {
-                level *= 10;
-            }
-            return Maybe!double(left.xx + sign * (right.xx / (cast(double) level)));
+            if (!hasDot) exponent += 1; // A dropped integer digit still makes the number bigger.
+            if (c != '0') isSticky = true;
         }
     }
+    if (integerDigitCount == 0 || (hasDot && fractionDigitCount == 0)) return Maybe!double(Fault.invalid);
+    if (mantissa == 0) return Maybe!double(isNegative ? -0.0 : 0.0);
+
+    // A mantissa that does not fit exactly in a double loses its zeros at the end first, like in `0.10000000000000000000`.
+    if (mantissa >= (1UL << 53)) {
+        while (exponent < 0 && mantissa % 10 == 0) {
+            mantissa /= 10;
+            exponent += 1;
+        }
+    }
+    double result = void;
+    if (mantissa < (1UL << 53) && exponent >= -22 && exponent <= 22 && !isSticky) {
+        // One multiplication or division with numbers that are exact in a double is correctly rounded.
+        result = cast(double) mantissa;
+        result = exponent < 0 ? result / floatingPowersOfTen[-exponent] : result * floatingPowersOfTen[exponent];
+    } else {
+        result = _decimalToDouble(text);
+    }
+    return Maybe!double(isNegative ? -result : result);
+}
+
+// Returns `x * 2^n`, where the result is a double that fits (or is too big, which gives infinity).
+@trusted
+double _scaleByPowerOfTwo(double x, int n) {
+    while (n > 1000) {
+        x *= 0x1p1000;
+        n -= 1000;
+    }
+    while (n < -1000) {
+        x *= 0x1p-1000;
+        n += 1000;
+    }
+    ulong bits = cast(ulong) (n + 1023) << 52;
+    return x * *cast(double*) &bits;
+}
+
+// Converts the decimal text (digits, `_` and at most one dot, already checked) to the nearest double, with big integers.
+// Ties go to the even double. Up to 800 significant digits are used, and the rest only tell that the number is a little bigger.
+// This is the slow path for numbers that the fast one can not do exactly.
+@trusted
+double _decimalToDouble(IStr text) {
+    enum maxDigitCount = 800;
+    // The number is `big * 10^exponent`, and `big` is kept in 32-bit words.
+    uint[160] big = 0;
+    size_t bigLength = 0;
+    void multiplyAdd(ulong factor, ulong addend) {
+        auto carry = addend;
+        foreach (j; 0 .. bigLength) {
+            auto product = cast(ulong) big[j] * factor + carry;
+            big[j] = cast(uint) product;
+            carry = product >> 32;
+        }
+        while (carry != 0) {
+            big[bigLength] = cast(uint) carry;
+            bigLength += 1;
+            carry >>= 32;
+        }
+    }
+
+    auto exponent = 0;
+    auto digitCount = 0;
+    auto hasDot = false;
+    auto isSticky = false;
+    ulong chunk = 0;
+    auto chunkDigitCount = 0;
+    foreach (c; text) {
+        if (c == '_') continue;
+        if (c == '.') {
+            hasDot = true;
+            continue;
+        }
+        if (digitCount == 0 && c == '0') {
+            if (hasDot) exponent -= 1;
+            continue;
+        }
+        if (digitCount == maxDigitCount) {
+            if (!hasDot) exponent += 1;
+            if (c != '0') isSticky = true;
+            continue;
+        }
+        digitCount += 1;
+        if (hasDot) exponent -= 1;
+        chunk = chunk * 10 + (c - '0');
+        chunkDigitCount += 1;
+        if (chunkDigitCount == 9) {
+            multiplyAdd(1_000_000_000UL, chunk);
+            chunk = 0;
+            chunkDigitCount = 0;
+        }
+    }
+    if (chunkDigitCount != 0) multiplyAdd(cast(ulong) floatingPowersOfTen[chunkDigitCount], chunk);
+    if (bigLength == 0) return 0.0;
+    // The number is at least 10^(digitCount - 1 + exponent) and less than 10^(digitCount + exponent).
+    if (digitCount + exponent > 310) return double.infinity;
+    if (digitCount + exponent < -325) return 0.0;
+
+    // The number is `big / 2^shift` from now on.
+    auto shift = 0;
+    if (exponent > 0) {
+        auto left = exponent;
+        while (left > 0) {
+            auto step = left < 9 ? left : 9;
+            multiplyAdd(cast(ulong) floatingPowersOfTen[step], 0);
+            left -= step;
+        }
+    } else if (exponent < 0) {
+        // Make `big` big enough that the division below leaves at least 70 bits. Then divide step by step.
+        // That gives the same result as one big division, and any remainder means the number is not exact.
+        auto bitCount = cast(int) bigLength * 32;
+        while (bitCount > 0 && ((big[(bitCount - 1) / 32] >> ((bitCount - 1) % 32)) & 1) == 0) bitCount -= 1;
+        shift = (-exponent) * 10 / 3 + 70 - bitCount;
+        if (shift < 0) shift = 0;
+        auto wordShift = cast(size_t) shift / 32;
+        auto bitShift = cast(uint) shift % 32;
+        big[bigLength + wordShift] = 0;
+        foreach_reverse (j; 0 .. bigLength + 1) {
+            auto low = j == 0 ? 0 : big[j - 1];
+            big[j + wordShift] = bitShift == 0 ? big[j] : (big[j] << bitShift) | (low >> (32 - bitShift));
+        }
+        foreach (j; 0 .. wordShift) big[j] = 0;
+        bigLength += wordShift + 1;
+        auto left = -exponent;
+        while (left > 0) {
+            auto step = left < 9 ? left : 9;
+            auto divisor = cast(ulong) floatingPowersOfTen[step];
+            ulong remainder = 0;
+            foreach_reverse (j; 0 .. bigLength) {
+                auto current = (remainder << 32) | big[j];
+                big[j] = cast(uint) (current / divisor);
+                remainder = current % divisor;
+            }
+            if (remainder != 0) isSticky = true;
+            left -= step;
+        }
+    }
+    while (bigLength != 0 && big[bigLength - 1] == 0) bigLength -= 1;
+    if (bigLength == 0) return 0.0;
+
+    // Keep 53 bits, or fewer when the result is a subnormal number. Then round with the bits that were dropped.
+    bool bitAt(size_t index) {
+        return ((big[index / 32] >> (index % 32)) & 1) != 0;
+    }
+    auto topBit = cast(int) (bigLength * 32);
+    while (!bitAt(topBit - 1)) topBit -= 1;
+    auto dropCount = topBit - 53;
+    if (shift - 1074 > dropCount) dropCount = shift - 1074;
+    ulong kept = 0;
+    foreach_reverse (index; (dropCount > 0 ? dropCount : 0) .. topBit) kept = (kept << 1) | (bitAt(index) ? 1 : 0);
+    if (dropCount > 0) {
+        auto roundBit = dropCount - 1 < topBit && bitAt(dropCount - 1);
+        auto belowCount = cast(size_t) dropCount - 1;
+        foreach (j; 0 .. belowCount / 32) {
+            if (big[j] != 0) isSticky = true;
+        }
+        if (belowCount % 32 != 0 && (big[belowCount / 32] & ((1U << (belowCount % 32)) - 1)) != 0) isSticky = true;
+        if (roundBit && (isSticky || (kept & 1) != 0)) kept += 1;
+    } else {
+        kept <<= -dropCount;
+    }
+    return _scaleByPowerOfTwo(cast(double) kept, dropCount - shift);
 }
 
 /// Converts the character to a double.
@@ -2487,6 +2770,9 @@ unittest {
     str = buffer[];
     str.copyStr("hello hello world.");
     assert(str.countItem("hello") == 2);
+    assert("aaaa".countItem("aa") == 2);
+    assert("a,b,".countItem(',') == 2);
+    assert("one\r\ntwo\r\n".countItem("\r\n") == 2);
     assert(str.findStart("HELLO") == -1);
     assert(str.findStart("hello") == 0);
     assert(str.findEnd("HELLO") == -1);
@@ -2537,6 +2823,12 @@ unittest {
     assert(pathConcat("one", "two").pathBaseName() == "two");
     assert(pathConcat("one").pathBaseName() == "one");
     assert(pathFmt("one/two") == pathConcat("one", "two"));
+    assert(pathConcat("/", "one") == "/one");
+    assert(pathConcat("one", "") == "one");
+    assert(pathConcat("one", "/") == "one");
+    assert(pathConcat("one.d/two") .pathExtName() == "");
+    assert(pathBaseNameNoExt("one.d/two.csv") == "two");
+    assert(pathBaseNameNoExt("one/two") == "two");
     assert(pathFmt("one\\two") == pathConcat("one", "two"));
 
     // -- BEGIN skipValue
@@ -2662,6 +2954,39 @@ unittest {
     assert(floatingToStr(-0.69, 2) == "-0.69");
     assert(floatingToStr(-0.69, 3) == "-0.690");
     assert(floatingToStr(double.nan) == "nan");
+    assert(floatingToStr(0.57, 2) == "0.57");
+    assert(floatingToStr(1234.5, 2) == "1234.50");
+    // The digits are cut off, not rounded. A value a hair below a decimal number counts as that number.
+    assert(floatingToStr(-0.001, 2) == "0.00");
+    assert(floatingToStr(-0.0, 1) == "0.0");
+    assert(floatingToStr(0.999, 2) == "0.99");
+    assert(floatingToStr(9.999, 2) == "9.99");
+    assert(floatingToStr(99.5, 0) == "99");
+    assert(floatingToStr(2.5, 0) == "2");
+    assert(floatingToStr(-2.5, 0) == "-2");
+    assert(floatingToStr(2.675, 2) == "2.67");
+    assert(floatingToStr(0.3, 1) == "0.3");
+    assert(floatingToStr(0.1 + 0.2, 2) == "0.30");
+    assert(floatingToStr(1.1, 1) == "1.1");
+    assert(floatingToStr(0.9999999999999999, 2) == "1.00");
+    assert(floatingToStr(0.999999999999999, 2) == "0.99");
+    assert(floatingToStr(1234.57, 2) == "1234.57");
+    assert(floatingToStr(123456789.125, 3) == "123456789.125");
+    assert(floatingToStr(1e-7, 9) == "0.000000100");
+    assert(floatingToStr(0.1, 20) == "0.10000000000000000000");
+    assert(floatingToStr(double.min_normal * double.epsilon, 3) == "0.000");
+    assert(floatingToStr(double.infinity) == "inf");
+    assert(floatingToStr(-double.infinity) == "-inf");
+    // Big numbers have all their digits.
+    assert(floatingToStr(1e19, 0) == "10000000000000000000");
+    assert(floatingToStr(1e22, 1) == "10000000000000000000000.0");
+    assert(floatingToStr(-1e22, 0) == "-10000000000000000000000");
+    assert(floatingToStr(1.5e300, 0).length == 301);
+    assert(floatingToStr(double.max, 0).length == 309);
+    assert(floatingToStr(double.max, 0)[0 .. 6] == "179769");
+    assert(floatingToStr(4503599627370495.5, 1) == "4503599627370495.5");
+    assert(floatingToStr(0.1, 1000).length == 202); // The precision is limited.
+
 
     assert(strzToStr("Hello\0") == "Hello");
 
@@ -2714,6 +3039,17 @@ unittest {
     assert(toSigned("+1069").getOr() == 1069);
     assert(toSigned("1069").isSome == true);
     assert(toSigned("1069").getOr() == 1069);
+    assert(toUnsigned("18446744073709551615").getOr() == ulong.max);
+    assert(toUnsigned("18446744073709551616").isNone);
+    assert(toUnsigned("").isNone);
+    assert(toUnsigned("+").isNone);
+    assert(toUnsigned("12a").isNone);
+    assert(toSigned("9223372036854775807").getOr() == long.max);
+    assert(toSigned("-9223372036854775808").getOr() == long.min);
+    assert(toSigned("9223372036854775808").isNone);
+    assert(toSigned("-9223372036854775809").isNone);
+    assert(toSigned("-").isNone);
+    assert(toSigned("-0").getOr() == 0);
     assert(toSigned('+').isSome == false);
     assert(toSigned('+').getOr() == 0);
     assert(toSigned('0').isSome == true);
@@ -2721,6 +3057,10 @@ unittest {
     assert(toSigned('9').isSome == true);
     assert(toSigned('9').getOr() == 9);
 
+    assert(toFloating("1_000.5").getOr() == 1000.5);
+    assert(toFloating("-1_0.2_5").getOr() == -10.25);
+    assert(toFloating("0.1_2_5").getOr() == 0.125);
+    assert(toUnsigned("1__0_").getOr() == 10);
     assert(toFloating("1_069").isSome == true);
     assert(toFloating(".1069").isSome == false);
     assert(toFloating("1069.").isSome == false);
@@ -2741,6 +3081,38 @@ unittest {
     assert(toFloating("+1069.0095").getOr() == 1069.0095);
     assert(toFloating("1069.0095").isSome == true);
     assert(toFloating("1069.0095").getOr() == 1069.0095);
+    assert(toFloating("-1069.0095").getOr() == -1069.0095);
+    assert(toFloating("0.57").getOr() == 0.57);
+    assert(toFloating("-0.5").getOr() == -0.5);
+    assert(toFloating("0.123456789012").getOr() == 0.123456789012);
+    assert(toFloating("0.10000000000000000000").getOr() == 0.1);
+    assert(toFloating("1234.570000000000000000000").getOr() == 1234.57);
+    assert(toFloating("12345678901234567890.0").getOr() == 12345678901234567890.0);
+    assert(toFloating("10000000000000000000000.0").getOr() == 1e22);
+    assert(toFloating("-10000000000000000000000").getOr() == -1e22);
+    assert(toFloating("0.000000000000000000000000001").getOr() == 1e-27);
+    assert(toFloating("inf").getOr() == double.infinity);
+    assert(toFloating("-inf").getOr() == -double.infinity);
+    assert(toFloating("nan").isSome && toFloating("nan").xx != toFloating("nan").xx);
+    assert(toFloating("1.2.3").isSome == false);
+    assert(toFloating("1a").isSome == false);
+    assert(toFloating("-").isSome == false);
+    assert(toFloating("").isSome == false);
+    assert(toFloating("_").isSome == false);
+    assert(toFloating("-0.0").getOr() == 0.0);
+    // It reads what `floatingToStr` writes.
+    foreach (x; [0.0, 0.57, -0.57, 1234.57, 3.0, 1e-7, 123456789.125, 0.1 + 0.2, -9.999, 1e15 + 0.5, 1e22, double.max, -double.max]) {
+        foreach (precision; [0u, 1, 2, 6, 15, 20]) {
+            auto text = floatingToStr(x, precision);
+            auto value = toFloating(text);
+            assert(value.isSome);
+            auto difference = value.xx - x;
+            if (difference < 0) difference = -difference;
+            auto maxDifference = x < 0 ? -x : x;
+            maxDifference = precision == 0 ? maxDifference + 1.0 : maxDifference * 1e-5 + 1.0 / floatingPowersOfTen[precision > 15 ? 15 : precision]; // The digits are cut off.
+            assert(difference <= maxDifference);
+        }
+    }
     assert(toFloating("-0.0095").isSome == true);
     assert(toFloating("-0.0095").getOr() == -0.0095);
     assert(toFloating("+0.0095").isSome == true);

@@ -175,7 +175,7 @@ ScopedMemoryContext ScopedMemoryContextDefault() {
         /// Reallocates a block of memory.
         void* jokaSystemRealloc(void* ptr, Sz size, Sz oldSize = 0, IStr file = __FILE__, Sz line = __LINE__) {
             if (size == 0) {
-                jokaSystemFree(ptr);
+                jokaSystemFree(ptr, oldSize, file, line);
                 return null;
             }
 
@@ -183,12 +183,14 @@ ScopedMemoryContext ScopedMemoryContextDefault() {
             if (ptr) {
                 static if (isTrackingMemory) {
                     if (auto mallocValue = ptr in _memoryTrackingState.table) {
+                        auto oldInfoSize = mallocValue.size;
+                        auto oldInfoCanIgnore = mallocValue.canIgnore;
                         result = stdc_realloc(ptr, size, oldSize);
                         if (result) {
-                            _memoryTrackingState.table[result] = _MemoryTrackingStateMallocInfo(file, line, size, mallocValue.canIgnore);
-                            _memoryTrackingState.totalBytes += size;
-                            _memoryTrackingState.totalBytes -= mallocValue.size;
                             if (ptr != result) _memoryTrackingState.table.remove(ptr);
+                            _memoryTrackingState.table[result] = _MemoryTrackingStateMallocInfo(file, line, size, oldInfoCanIgnore);
+                            _memoryTrackingState.totalBytes += size;
+                            _memoryTrackingState.totalBytes -= oldInfoSize;
                         }
                     } else {
                         assert(0, "Invalid free.");
@@ -204,11 +206,13 @@ ScopedMemoryContext ScopedMemoryContextDefault() {
 
         /// Frees a block of memory.
         void jokaSystemFree(void* ptr, Sz oldSize = 0, IStr file = __FILE__, Sz line = __LINE__) {
+            if (ptr == null) return;
+
             static if (isTrackingMemory) {
-                if (ptr == null) return;
                 if (auto mallocValue = ptr in _memoryTrackingState.table) {
+                    auto oldInfoSize = mallocValue.size;
                     stdc_realloc(ptr, 0, oldSize);
-                    _memoryTrackingState.totalBytes -= mallocValue.size;
+                    _memoryTrackingState.totalBytes -= oldInfoSize;
                     _memoryTrackingState.table.remove(ptr);
                 } else {
                     assert(0, "Invalid free.");
@@ -816,10 +820,10 @@ struct BufferList(T) {
 
     @trusted
     bool append(const(T)[] args...) {
-        auto oldLength = length;
-        resizeBlank(length + args.length);
-        if (length == oldLength) return true;
-        jokaMemcpy(ptr + oldLength, args.ptr, args.length * T.sizeof);
+        if (length + args.length > capacity) return true;
+        if (args.length == 0) return false;
+        jokaMemcpy(ptr + length, args.ptr, args.length * T.sizeof);
+        length += args.length;
         return false;
     }
 
@@ -974,10 +978,10 @@ struct FixedList(T, Sz N) {
 
     @trusted
     bool append(const(T)[] args...) {
-        auto oldLength = length;
-        resizeBlank(length + args.length);
-        if (length == oldLength) return true;
-        jokaMemcpy(ptr + oldLength, args.ptr, args.length * T.sizeof);
+        if (length + args.length > capacity) return true;
+        if (args.length == 0) return false;
+        jokaMemcpy(ptr + length, args.ptr, args.length * T.sizeof);
+        length += args.length;
         return false;
     }
 
@@ -1764,6 +1768,8 @@ struct Arena {
         capacity = newCapacity;
         offset = 0;
         checkpointOffset = 0;
+        previousOffset = 0;
+        lastPtr = null;
         next = null;
     }
 
@@ -1783,7 +1789,7 @@ struct Arena {
         } else {
             alignedOffset = (offset + (alignment - 1)) & ~(alignment - 1);
         }
-        if (alignedOffset + size > capacity) return null;
+        if (alignedOffset > capacity || size > capacity - alignedOffset) return null;
         previousOffset = offset;
         offset = alignedOffset + size;
         lastPtr = cast(void*) (data + alignedOffset);
@@ -1793,21 +1799,29 @@ struct Arena {
     void* realloc(Sz alignment, void* oldPtr, Sz oldSize, Sz newSize, IStr file = __FILE__, Sz line = __LINE__) {
         if (alignment == 0) alignment = defaultJokaMemoryAlignment;
 
-        auto shouldMemcpy = true;
         if (oldPtr == null) return malloc(alignment, newSize, file, line);
+        auto copySize = oldSize <= newSize ? oldSize : newSize;
         if (oldPtr == lastPtr) {
+            auto savedOffset = offset;
+            auto savedPreviousOffset = previousOffset;
             offset = previousOffset;
-            shouldMemcpy = false;
+            auto newPtr = malloc(alignment, newSize, file, line);
+            if (newPtr == null) {
+                offset = savedOffset;
+                previousOffset = savedPreviousOffset;
+                lastPtr = oldPtr;
+                return null;
+            }
+            if (newPtr < oldPtr) {
+                foreach (i; 0 .. copySize) (cast(ubyte*) newPtr)[i] = (cast(ubyte*) oldPtr)[i];
+            } else if (newPtr > oldPtr) {
+                foreach_reverse (i; 0 .. copySize) (cast(ubyte*) newPtr)[i] = (cast(ubyte*) oldPtr)[i];
+            }
+            return newPtr;
         }
         auto newPtr = malloc(alignment, newSize, file, line);
         if (newPtr == null) return null;
-        if (shouldMemcpy) {
-            if (oldSize <= newSize) {
-                jokaMemcpy(newPtr, oldPtr, oldSize);
-            } else {
-                jokaMemcpy(newPtr, oldPtr, newSize);
-            }
-        }
+        jokaMemcpy(newPtr, oldPtr, copySize);
         return newPtr;
     }
 
@@ -1905,27 +1919,45 @@ struct GrowingArena {
 
     void ready(Sz newChunkCapacity, IStr file = __FILE__, Sz line = __LINE__) {
         free();
-        head = cast(Arena*) jokaSystemMalloc(Arena.sizeof, file, line);
-        head.ready(cast(ubyte*) jokaSystemMalloc(newChunkCapacity, file, line), newChunkCapacity);
+        auto chunk = _makeChunk(newChunkCapacity, file, line);
+        if (chunk == null) return;
+        head = chunk;
         current = head;
         chunkCapacity = newChunkCapacity;
+    }
+
+    // Allocates a chunk and its memory. Returns null if any allocation fails.
+    Arena* _makeChunk(Sz capacity, IStr file, Sz line) {
+        auto chunk = cast(Arena*) jokaSystemMalloc(Arena.sizeof, file, line);
+        if (chunk == null) return null;
+        auto chunkData = cast(ubyte*) jokaSystemMalloc(capacity, file, line);
+        if (chunkData == null) {
+            jokaSystemFree(chunk, Arena.sizeof, file, line);
+            return null;
+        }
+        chunk.ready(chunkData, capacity);
+        return chunk;
+    }
+
+    // Moves to the next chunk, making one if needed. Returns null if it fails.
+    Arena* _nextChunk(IStr file, Sz line) {
+        if (current.next == null) {
+            auto chunk = _makeChunk(chunkCapacity, file, line);
+            if (chunk == null) return null;
+            current.next = chunk;
+        }
+        current = current.next;
+        return current;
     }
 
     void* malloc(Sz alignment, Sz size, IStr file = __FILE__, Sz line = __LINE__) {
         if (alignment == 0) alignment = defaultJokaMemoryAlignment;
 
+        if (current == null) return null;
         auto pp = current.malloc(alignment, size, file, line);
-        if (pp == null) {
-            auto chunk = cast(Arena*) null;
-            if (current.next) {
-                chunk = current.next;
-            } else {
-                chunk = cast(Arena*) jokaSystemMalloc(Arena.sizeof, file, line);
-                chunk.ready(cast(ubyte*) jokaSystemMalloc(chunkCapacity, file, line), chunkCapacity);
-                current.next = chunk;
-                current = chunk;
-            }
-            pp = chunk.malloc(alignment, size, file, line);
+        if (pp == null && size <= chunkCapacity) {
+            auto chunk = _nextChunk(file, line);
+            if (chunk) pp = chunk.malloc(alignment, size, file, line);
         }
         return pp;
     }
@@ -1933,18 +1965,12 @@ struct GrowingArena {
     void* realloc(Sz alignment, void* oldPtr, Sz oldSize, Sz newSize, IStr file = __FILE__, Sz line = __LINE__) {
         if (alignment == 0) alignment = defaultJokaMemoryAlignment;
 
-        auto pp = current.realloc(alignment, oldPtr, oldSize, newSize);
-        if (pp == null) {
-            auto chunk = cast(Arena*) null;
-            if (current.next) {
-                chunk = current.next;
-            } else {
-                chunk = cast(Arena*) jokaSystemMalloc(Arena.sizeof, file, line);
-                chunk.ready(cast(ubyte*) jokaSystemMalloc(chunkCapacity, file, line), chunkCapacity);
-                current.next = chunk;
-                current = chunk;
-            }
-            pp = chunk.realloc(alignment, oldPtr, oldSize, newSize);
+        if (current == null) return null;
+        auto pp = current.realloc(alignment, oldPtr, oldSize, newSize, file, line);
+        if (pp == null && newSize <= chunkCapacity) {
+            auto chunk = _nextChunk(file, line);
+            // The old block lives in an older chunk, so it is a plain copy.
+            if (chunk) pp = chunk.realloc(alignment, oldPtr, oldSize, newSize, file, line);
         }
         return pp;
     }
@@ -2851,4 +2877,58 @@ unittest {
     assert(dynamicArray.length == 3);
     assert(dynamicArray.capacity == 4);
     foreach (item; dynamicArray) assert(item == 'D');
+}
+
+unittest {
+    // BufferList and FixedList must not write out of bounds when an append does not fit.
+    char[4] storage = 'x';
+    auto buffer = BStr(storage[0 .. 2]);
+    assert(buffer.append("abc") == true);
+    assert(buffer.length == 0);
+    assert(buffer.append("ab") == false);
+    assert(buffer.items == "ab");
+    assert(buffer.append("") == false);
+    assert(buffer.append("c") == true);
+    assert(storage[2] == 'x' && storage[3] == 'x');
+
+    FixedList!(char, 2) fixed;
+    assert(fixed.append("abc") == true);
+    assert(fixed.length == 0);
+    assert(fixed.append("ab") == false);
+    assert(fixed.items == "ab");
+}
+
+@trusted
+unittest {
+    // A failed arena realloc must keep the old block alive.
+    ubyte[64] buffer;
+    auto arena = Arena(buffer);
+    auto a = cast(ubyte*) arena.malloc(1, 16);
+    foreach (i; 0 .. 16) a[i] = cast(ubyte) i;
+    auto grown = cast(ubyte*) arena.realloc(1, a, 16, 1000);
+    assert(grown == null);
+    auto b = cast(ubyte*) arena.malloc(1, 8);
+    assert(b >= a + 16);
+    foreach (i; 0 .. 16) assert(a[i] == i);
+    // Huge sizes must not wrap around.
+    assert(arena.malloc(1, Sz.max) == null);
+}
+
+unittest {
+    // GrowingArena must keep using the chunk it moved to, also after a clear.
+    auto arena = GrowingArena(16);
+    auto a = arena.malloc(1, 16);
+    auto b = arena.malloc(1, 16);
+    assert(a != null && b != null && a != b);
+    auto c = arena.malloc(1, 8);
+    assert(c != null && c != a && c != b);
+    assert(arena.malloc(1, 17) == null);
+    arena.clear();
+    assert(arena.current == arena.head);
+    assert(arena.malloc(1, 16) == a);
+    auto d = arena.malloc(1, 16);
+    assert(d == b);
+    auto e = arena.malloc(1, 8);
+    assert(e == c);
+    arena.free();
 }
