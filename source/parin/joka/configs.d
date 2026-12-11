@@ -214,7 +214,7 @@ void parseBuildInfo(T)(IStr content, ref T info) if (is(T == struct)) {
     }
     static foreach (i, m; T.tupleof) {
         static if (isInUdaArgs!(requiredMember, T.tupleof[i])) {
-            if (!wasSet[i]) assert(0, "Required member `" ~ m.stringof ~ "` not set.");
+            if (!wasSet[i]) assert(0, "Required member `{}` not set.".fmt(m.stringof));
         }
     }
 }

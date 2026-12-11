@@ -1976,7 +1976,9 @@ StrPair pathSepStrPair(PathSepStyle style) {
 /// Returns the directory of the path, or "." if there is no directory.
 IStr pathDirName(IStr path, PathSepStyle style = PathSepStyle.native) {
     auto pair = pathSepStrPair(style);
-    auto end = findEnd(path, pair.a);
+    auto endA = findEnd(path, pair.a);
+    auto endB = findEnd(path, pair.b);
+    auto end = endA > endB ? endA : endB;
     if (end == -1) return ".";
     else return path[0 .. end];
 }
@@ -1994,7 +1996,9 @@ IStr pathExtName(IStr path) {
 /// Returns the base name of the path.
 IStr pathBaseName(IStr path, PathSepStyle style = PathSepStyle.native) {
     auto pair = pathSepStrPair(style);
-    auto end = findEnd(path, pair.a);
+    auto endA = findEnd(path, pair.a);
+    auto endB = findEnd(path, pair.b);
+    auto end = endA > endB ? endA : endB;
     if (end == -1) return path;
     else return path[end + 1 .. $];
 }
@@ -2823,7 +2827,7 @@ unittest {
     assert(pathConcat("one", "two").pathBaseName() == "two");
     assert(pathConcat("one").pathBaseName() == "one");
     assert(pathFmt("one/two") == pathConcat("one", "two"));
-    assert(pathConcat("/", "one") == "/one");
+    assert(pathConcat("/", "one") == concat(pathSepStr, "one"));
     assert(pathConcat("one", "") == "one");
     assert(pathConcat("one", "/") == "one");
     assert(pathConcat("one.d/two") .pathExtName() == "");

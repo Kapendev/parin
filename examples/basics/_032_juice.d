@@ -69,7 +69,7 @@ bool update(float dt) {
         drawJuiceWorld(juice);
     }
     drawJuiceOverlay(juice);
-    drawText(engineFontSmall, "Move: WASD\nLeft click: explode\nRight click: push\nSpace: bounce\nT: toggle textured\nTextured: " ~ (textured ? "on" : "off") ~ "\n\n1: spark\n2: smoke\n3: confetti\n4: dust\n5: sparkle\n6: freeze\n7: themed confetti", Vec2(8));
+    drawText(engineFontSmall, "Move: WASD\nLeft click: explode\nRight click: push\nSpace: bounce\nT: toggle textured\nTextured: {}\n\n1: spark\n2: smoke\n3: confetti\n4: dust\n5: sparkle\n6: freeze\n7: themed confetti".fmt(textured ? "on" : "off"), Vec2(8));
     return false;
 }
 
