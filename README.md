@@ -42,8 +42,8 @@ Major features:
 - [Flexible dialogue system](examples/basics/_017_story.d)
 - [Atlas-based animation library](examples/basics/_012_sprite.d)
 - [Efficient tile map structures](examples/basics/_011_map.d)
-- [Simple UI library](examples/basics/_023_ui.d) (WIP)
-- Includes bindings/addons for [Steamworks](source/parin/bindings/steam.d), [ENet](source/parin/bindings/enet.d), and [microui](source/parin/addons/microui.d)
+- [Simple UI library (WIP)](examples/basics/_023_ui.d)
+- Includes bindings for [Steamworks](source/parin/bindings/steam.d), [ENet](source/parin/bindings/enet.d) & [microui](source/parin/addons/microui.d)
 
 ## Quick Start
 
@@ -55,14 +55,11 @@ dub init -t parin
 dub run
 ```
 
-If everything is set up correctly, a window will appear showing a simple message.
-`dub init -t parin` also runs `parin:setup`, which copies the needed template/vendor files into the project.
-
 Available starting templates:
 
 ```sh
-dub init -t parin -- basic   # Minimal ready/update/finish app
-dub init -t parin -- entity  # Union-based entity template
+dub init -t parin -- basic  # Minimal ready/update/finish app
+dub init -t parin -- entity # Union-based entity template
 ```
 
 ### Install Without DUB
