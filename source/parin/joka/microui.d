@@ -178,6 +178,7 @@ struct MuStack(T, Sz N) {
     StaticArray!(T, N) data;
     alias this = data;
 
+    // @--
     @safe nothrow @nogc:
 
     /// Pushes a value onto the stack.
@@ -234,6 +235,7 @@ struct MuTextCommand {
     int len;            /// Length of the text in bytes, excluding the null terminator.
     char[1] str;        /// Inline null-terminated string (variable-length in practice).
 
+    // @--
     @trusted nothrow @nogc:
 
     IStr toStr() {
@@ -330,6 +332,7 @@ struct muMember {
     float high; /// Upper bound for slider controls.
     float step; /// Step size for slider controls. If `float.nan`, a default step is used.
 
+    // @--
     @safe nothrow @nogc pure:
 
     /// Constructs a member with a slider range and optional step size.
@@ -411,6 +414,7 @@ struct MuContext {
     char[muInputTextSize] inputTextData;
     Str inputTextSlice;
 
+    // @--
     @safe nothrow @nogc:
 
     this(MuTextWidthFunc width, MuTextHeightFunc height, MuFont font, int fontScale = 1) {

@@ -103,6 +103,7 @@ struct UiInput {
     UiKeyNavigation keyNavigation;
     UiKeyNavigation nextKeyNavigation;
 
+    // @--
     @safe nothrow @nogc:
 
     bool mouseAction(IRect area) {
@@ -212,9 +213,10 @@ struct UiCommands {
     Sz length;
     alias this = items;
 
+    // @--
     @safe nothrow @nogc:
 
-    pragma(inline, true) @trusted {
+    @trusted pragma(inline, true) {
         UiCommand[] items() {
             return data.ptr[0 .. length];
         }
@@ -288,6 +290,7 @@ struct UiFocusState {
     int focusIdCounter;
     bool focusIsActive;
 
+    // @--
     @safe nothrow @nogc:
 
     bool isFocused(int id) {
@@ -312,7 +315,9 @@ struct ScopedUiFocus {
     int _previousFocusIdCounter;
     bool _canIgnore;
 
+    // @--
     @safe nothrow @nogc:
+
     @disable this();
 
     @trusted
@@ -341,6 +346,7 @@ struct UiLayout {
     bool isVertical;
     bool fromRightOrBottom;
 
+    // @--
     @safe nothrow @nogc:
 
     pragma(inline, true);
@@ -391,6 +397,7 @@ struct UiContext {
     int charHeight;
     int charOffset;
 
+    // @--
     @safe nothrow @nogc:
 
     this(UiTextSizeFunc textSizeFunc, UiCommand[] commandsBuffer, char[] charDataBuffer, UiFont font, uint fontScale = 1, UiIconIdSizeFunc iconSizeFunc = null) {

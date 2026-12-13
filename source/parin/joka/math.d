@@ -10,6 +10,7 @@ module parin.joka.math;
 
 import parin.joka.types;
 
+// @--
 @safe nothrow @nogc:
 
 enum epsilon = 0.0001;                                /// The value of epsilon.
@@ -124,6 +125,7 @@ struct Margin {
     int right;  /// The right side.
     int bottom; /// The bottom side.
 
+    // @--
     @safe nothrow @nogc:
 
     /// Creates a maring with four different sides.
@@ -153,67 +155,67 @@ struct Rgba {
     enum one    = Rgba(1, 1, 1, 1); /// The one value of the color.
     enum length = 4;                /// The length of the color.
 
-    @safe nothrow @nogc:
+    // @--
+    @safe nothrow @nogc pragma(inline, true):
 
-    pragma(inline, true) {
-        this(ubyte r, ubyte g, ubyte b, ubyte a = 255) {
-            this.r = r;
-            this.g = g;
-            this.b = b;
-            this.a = a;
-        }
-
-        this(ubyte r) {
-            this(r, r, r, 255);
-        }
-
-        @trusted
-        ubyte[] items() {
-            return (cast(ubyte*) &this)[0 .. length];
-        }
-
-        bool isZero() {
-            return r == 0 && g == 0 && b == 0 && a == 0;
-        }
-
-        bool isOne() {
-            return r == 1 && g == 1 && b == 1 && a == 1;
-        }
-
-        Rgba rrrr() {
-            return Rgba(r, r, r, r);
-        }
-
-        Rgba gggg() {
-            return Rgba(g, g, g, g);
-        }
-
-        Rgba bbbb() {
-            return Rgba(b, b, b, b);
-        }
-
-        Rgba aaaa() {
-            return Rgba(a, a, a, a);
-        }
-
-        /// Returns a color with just the alpha modified.
-        Rgba alpha(ubyte value) {
-            return Rgba(r, g, b, value);
-        }
+    this(ubyte r, ubyte g, ubyte b, ubyte a = 255) {
+        this.r = r;
+        this.g = g;
+        this.b = b;
+        this.a = a;
     }
 
-    @trusted {
-        ubyte min() {
-            auto result = r;
-            foreach (item; items.ptr[1 .. length]) if (item < result) result = item;
-            return result;
-        }
+    this(ubyte r) {
+        this(r, r, r, 255);
+    }
 
-        ubyte max() {
-            auto result = r;
-            foreach (item; items.ptr[1 .. length]) if (item > result) result = item;
-            return result;
-        }
+    @trusted
+    ubyte[] items() {
+        return (cast(ubyte*) &this)[0 .. length];
+    }
+
+    bool isZero() {
+        return r == 0 && g == 0 && b == 0 && a == 0;
+    }
+
+    bool isOne() {
+        return r == 1 && g == 1 && b == 1 && a == 1;
+    }
+
+    Rgba rrrr() {
+        return Rgba(r, r, r, r);
+    }
+
+    Rgba gggg() {
+        return Rgba(g, g, g, g);
+    }
+
+    Rgba bbbb() {
+        return Rgba(b, b, b, b);
+    }
+
+    Rgba aaaa() {
+        return Rgba(a, a, a, a);
+    }
+
+    /// Returns a color with just the alpha modified.
+    Rgba alpha(ubyte value) {
+        return Rgba(r, g, b, value);
+    }
+
+    // @--
+    @trusted:
+
+    ubyte min() {
+        auto result = r;
+        foreach (item; items.ptr[1 .. length]) if (item < result) result = item;
+        return result;
+    }
+
+    ubyte max() {
+        auto result = r;
+        foreach (item; items.ptr[1 .. length]) if (item > result) result = item;
+        return result;
     }
 }
 
@@ -238,6 +240,7 @@ struct GVec2(T) {
 
     alias This = typeof(this);
 
+    // @--
     @safe nothrow @nogc:
 
     pragma(inline, true) {
@@ -318,75 +321,77 @@ struct GVec2(T) {
         }
     }
 
-    pragma(inline, true) {
-        This opBinary(string op)(This rhs) {
-            return mixin(
-                "This(cast(T)(x", op, "rhs.x),cast(T)(y", op, "rhs.y))"
-            );
-        }
+    // @--
+    pragma(inline, true):
 
-        This opBinary(string op)(T rhs) {
-            return opBinary!op(This(rhs));
-        }
-
-        This opBinaryRight(string op)(T lhs) {
-            return This(lhs).opBinary!op(this);
-        }
-
-        This opUnary(string op : "-")() {
-            return opBinary!"*"(-1);
-        }
-
-        void opOpAssign(string op)(This rhs) {
-            this = opBinary!op(rhs);
-        }
-
-        void opOpAssign(string op)(T rhs) {
-            return opOpAssign!op(This(rhs));
-        }
+    This opBinary(string op)(This rhs) {
+        return mixin(
+            "This(cast(T)(x", op, "rhs.x),cast(T)(y", op, "rhs.y))"
+        );
     }
 
-    @trusted {
-        T min() {
-            auto result = x;
-            foreach (item; items.ptr[1 .. length]) if (item < result) result = item;
-            return result;
-        }
+    This opBinary(string op)(T rhs) {
+        return opBinary!op(This(rhs));
+    }
 
-        T max() {
-            auto result = x;
-            foreach (item; items.ptr[1 .. length]) if (item > result) result = item;
-            return result;
-        }
+    This opBinaryRight(string op)(T lhs) {
+        return This(lhs).opBinary!op(this);
+    }
 
-        This _swizzleN(G)(const(G)[] args...) {
-            if (args.length != length) assert(0, "Wrong swizzle length.");
-            This result = void;
-            foreach (i, arg; args) result.items.ptr[i] = items[arg];
-            return result;
-        }
+    This opUnary(string op : "-")() {
+        return opBinary!"*"(-1);
+    }
 
-        This _swizzleC(IStr args...) {
-            if (args.length != length) assert(0, "Wrong swizzle length.");
-            This result = void;
-            foreach (i, arg; args) {
-                auto hasBadArg = true;
-                foreach (j, c; form) if (c == arg) {
-                    result.items.ptr[i] = items.ptr[j];
-                    hasBadArg = false;
-                    break;
-                }
-                if (hasBadArg) assert(0, "Invalid swizzle component.");
+    void opOpAssign(string op)(This rhs) {
+        this = opBinary!op(rhs);
+    }
+
+    void opOpAssign(string op)(T rhs) {
+        return opOpAssign!op(This(rhs));
+    }
+
+    // @--
+    @trusted:
+
+    T min() {
+        auto result = x;
+        foreach (item; items.ptr[1 .. length]) if (item < result) result = item;
+        return result;
+    }
+
+    T max() {
+        auto result = x;
+        foreach (item; items.ptr[1 .. length]) if (item > result) result = item;
+        return result;
+    }
+
+    This _swizzleN(G)(const(G)[] args...) {
+        if (args.length != length) assert(0, "Wrong swizzle length.");
+        This result = void;
+        foreach (i, arg; args) result.items.ptr[i] = items[arg];
+        return result;
+    }
+
+    This _swizzleC(IStr args...) {
+        if (args.length != length) assert(0, "Wrong swizzle length.");
+        This result = void;
+        foreach (i, arg; args) {
+            auto hasBadArg = true;
+            foreach (j, c; form) if (c == arg) {
+                result.items.ptr[i] = items.ptr[j];
+                hasBadArg = false;
+                break;
             }
-            return result;
+            if (hasBadArg) assert(0, "Invalid swizzle component.");
         }
+        return result;
+    }
 
-        This swizzle(G)(const(G)[] args...) {
-            static if (is(G == char)) {
-                return _swizzleC(args);
-            } else {
-                return _swizzleN(args);
-            }
+    This swizzle(G)(const(G)[] args...) {
+        static if (is(G == char)) {
+            return _swizzleC(args);
+        } else {
+            return _swizzleN(args);
         }
     }
 }
@@ -413,6 +418,7 @@ struct GVec3(T) {
 
     alias This = typeof(this);
 
+    // @--
     @safe nothrow @nogc:
 
     pragma(inline, true) {
@@ -496,75 +502,77 @@ struct GVec3(T) {
         }
     }
 
-    pragma(inline, true) {
-        This opBinary(string op)(This rhs) {
-            return mixin(
-                "This(cast(T)(x", op, "rhs.x),cast(T)(y", op, "rhs.y),cast(T)(z", op, "rhs.z))"
-            );
-        }
+    // @--
+    pragma(inline, true):
 
-        This opBinary(string op)(T rhs) {
-            return opBinary!op(This(rhs));
-        }
-
-        This opBinaryRight(string op)(T lhs) {
-            return This(lhs).opBinary!op(this);
-        }
-
-        This opUnary(string op : "-")() {
-            return opBinary!"*"(-1);
-        }
-
-        void opOpAssign(string op)(This rhs) {
-            this = opBinary!op(rhs);
-        }
-
-        void opOpAssign(string op)(T rhs) {
-            return opOpAssign!op(This(rhs));
-        }
+    This opBinary(string op)(This rhs) {
+        return mixin(
+            "This(cast(T)(x", op, "rhs.x),cast(T)(y", op, "rhs.y),cast(T)(z", op, "rhs.z))"
+        );
     }
 
-    @trusted {
-        T min() {
-            auto result = x;
-            foreach (item; items.ptr[1 .. length]) if (item < result) result = item;
-            return result;
-        }
+    This opBinary(string op)(T rhs) {
+        return opBinary!op(This(rhs));
+    }
 
-        T max() {
-            auto result = x;
-            foreach (item; items.ptr[1 .. length]) if (item > result) result = item;
-            return result;
-        }
+    This opBinaryRight(string op)(T lhs) {
+        return This(lhs).opBinary!op(this);
+    }
 
-        This _swizzleN(G)(const(G)[] args...) {
-            if (args.length != length) assert(0, "Wrong swizzle length.");
-            This result = void;
-            foreach (i, arg; args) result.items.ptr[i] = items[arg];
-            return result;
-        }
+    This opUnary(string op : "-")() {
+        return opBinary!"*"(-1);
+    }
 
-        This _swizzleC(IStr args...) {
-            if (args.length != length) assert(0, "Wrong swizzle length.");
-            This result = void;
-            foreach (i, arg; args) {
-                auto hasBadArg = true;
-                foreach (j, c; form) if (c == arg) {
-                    result.items.ptr[i] = items.ptr[j];
-                    hasBadArg = false;
-                    break;
-                }
-                if (hasBadArg) assert(0, "Invalid swizzle component.");
+    void opOpAssign(string op)(This rhs) {
+        this = opBinary!op(rhs);
+    }
+
+    void opOpAssign(string op)(T rhs) {
+        return opOpAssign!op(This(rhs));
+    }
+
+    // @--
+    @trusted:
+
+    T min() {
+        auto result = x;
+        foreach (item; items.ptr[1 .. length]) if (item < result) result = item;
+        return result;
+    }
+
+    T max() {
+        auto result = x;
+        foreach (item; items.ptr[1 .. length]) if (item > result) result = item;
+        return result;
+    }
+
+    This _swizzleN(G)(const(G)[] args...) {
+        if (args.length != length) assert(0, "Wrong swizzle length.");
+        This result = void;
+        foreach (i, arg; args) result.items.ptr[i] = items[arg];
+        return result;
+    }
+
+    This _swizzleC(IStr args...) {
+        if (args.length != length) assert(0, "Wrong swizzle length.");
+        This result = void;
+        foreach (i, arg; args) {
+            auto hasBadArg = true;
+            foreach (j, c; form) if (c == arg) {
+                result.items.ptr[i] = items.ptr[j];
+                hasBadArg = false;
+                break;
             }
-            return result;
+            if (hasBadArg) assert(0, "Invalid swizzle component.");
         }
+        return result;
+    }
 
-        This swizzle(G)(const(G)[] args...) {
-            static if (is(G == char)) {
-                return _swizzleC(args);
-            } else {
-                return _swizzleN(args);
-            }
+    This swizzle(G)(const(G)[] args...) {
+        static if (is(G == char)) {
+            return _swizzleC(args);
+        } else {
+            return _swizzleN(args);
         }
     }
 }
@@ -592,6 +600,7 @@ struct GVec4(T) {
 
     alias This = typeof(this);
 
+    // @--
     @safe nothrow @nogc:
 
     pragma(inline, true) {
@@ -680,75 +689,77 @@ struct GVec4(T) {
         }
     }
 
-    pragma(inline, true) {
-        This opBinary(string op)(This rhs) {
-            return mixin(
-                "This(cast(T)(x", op, "rhs.x),cast(T)(y", op, "rhs.y),cast(T)(z", op, "rhs.z),cast(T)(w", op, "rhs.w))"
-            );
-        }
+    // @--
+    pragma(inline, true):
 
-        This opBinary(string op)(T rhs) {
-            return opBinary!op(This(rhs));
-        }
-
-        This opBinaryRight(string op)(T lhs) {
-            return This(lhs).opBinary!op(this);
-        }
-
-        This opUnary(string op : "-")() {
-            return opBinary!"*"(-1);
-        }
-
-        void opOpAssign(string op)(This rhs) {
-            this = opBinary!op(rhs);
-        }
-
-        void opOpAssign(string op)(T rhs) {
-            return opOpAssign!op(This(rhs));
-        }
+    This opBinary(string op)(This rhs) {
+        return mixin(
+            "This(cast(T)(x", op, "rhs.x),cast(T)(y", op, "rhs.y),cast(T)(z", op, "rhs.z),cast(T)(w", op, "rhs.w))"
+        );
     }
 
-    @trusted {
-        T min() {
-            auto result = x;
-            foreach (item; items.ptr[1 .. length]) if (item < result) result = item;
-            return result;
-        }
+    This opBinary(string op)(T rhs) {
+        return opBinary!op(This(rhs));
+    }
 
-        T max() {
-            auto result = x;
-            foreach (item; items.ptr[1 .. length]) if (item > result) result = item;
-            return result;
-        }
+    This opBinaryRight(string op)(T lhs) {
+        return This(lhs).opBinary!op(this);
+    }
 
-        This _swizzleN(G)(const(G)[] args...) {
-            if (args.length != length) assert(0, "Wrong swizzle length.");
-            This result = void;
-            foreach (i, arg; args) result.items.ptr[i] = items[arg];
-            return result;
-        }
+    This opUnary(string op : "-")() {
+        return opBinary!"*"(-1);
+    }
 
-        This _swizzleC(IStr args...) {
-            if (args.length != length) assert(0, "Wrong swizzle length.");
-            This result = void;
-            foreach (i, arg; args) {
-                auto hasBadArg = true;
-                foreach (j, c; form) if (c == arg) {
-                    result.items.ptr[i] = items.ptr[j];
-                    hasBadArg = false;
-                    break;
-                }
-                if (hasBadArg) assert(0, "Invalid swizzle component.");
+    void opOpAssign(string op)(This rhs) {
+        this = opBinary!op(rhs);
+    }
+
+    void opOpAssign(string op)(T rhs) {
+        return opOpAssign!op(This(rhs));
+    }
+
+    // @--
+    @trusted:
+
+    T min() {
+        auto result = x;
+        foreach (item; items.ptr[1 .. length]) if (item < result) result = item;
+        return result;
+    }
+
+    T max() {
+        auto result = x;
+        foreach (item; items.ptr[1 .. length]) if (item > result) result = item;
+        return result;
+    }
+
+    This _swizzleN(G)(const(G)[] args...) {
+        if (args.length != length) assert(0, "Wrong swizzle length.");
+        This result = void;
+        foreach (i, arg; args) result.items.ptr[i] = items[arg];
+        return result;
+    }
+
+    This _swizzleC(IStr args...) {
+        if (args.length != length) assert(0, "Wrong swizzle length.");
+        This result = void;
+        foreach (i, arg; args) {
+            auto hasBadArg = true;
+            foreach (j, c; form) if (c == arg) {
+                result.items.ptr[i] = items.ptr[j];
+                hasBadArg = false;
+                break;
             }
-            return result;
+            if (hasBadArg) assert(0, "Invalid swizzle component.");
         }
+        return result;
+    }
 
-        This swizzle(G)(const(G)[] args...) {
-            static if (is(G == char)) {
-                return _swizzleC(args);
-            } else {
-                return _swizzleN(args);
-            }
+    This swizzle(G)(const(G)[] args...) {
+        static if (is(G == char)) {
+            return _swizzleC(args);
+        } else {
+            return _swizzleN(args);
         }
     }
 }
@@ -770,6 +781,7 @@ struct GRect(P, S = P) if (P.sizeof >= S.sizeof) {
     alias Size     = S;
     alias This     = typeof(this);
 
+    // @--
     @safe nothrow @nogc:
 
     pragma(inline, true) {
@@ -1091,47 +1103,46 @@ struct GCirc(T) {
         alias Float = float;
     }
 
-    @safe nothrow @nogc:
+    // @--
+    @safe nothrow @nogc pragma(inline, true):
 
-    pragma(inline, true) {
-        this(GVec2!T position, T radius) {
-            this.position = position;
-            this.radius = radius;
-        }
+    this(GVec2!T position, T radius) {
+        this.position = position;
+        this.radius = radius;
+    }
 
-        this(T x, T y, T radius) {
-            this(GVec2!T(x, y), radius);
-        }
+    this(T x, T y, T radius) {
+        this(GVec2!T(x, y), radius);
+    }
 
-        this(T radius) {
-            this(GVec2!T(), radius);
-        }
+    this(T radius) {
+        this(GVec2!T(), radius);
+    }
 
-        /// The X position of the circle.
-        @trusted
-        ref T x() {
-            return position.x;
-        }
+    /// The X position of the circle.
+    @trusted
+    ref T x() {
+        return position.x;
+    }
 
-        /// The Y position of the circle.
-        @trusted
-        ref T y() {
-            return position.y;
-        }
+    /// The Y position of the circle.
+    @trusted
+    ref T y() {
+        return position.y;
+    }
 
-        /// The radius of the circle.
-        @trusted
-        ref T r() {
-            return radius;
-        }
+    /// The radius of the circle.
+    @trusted
+    ref T r() {
+        return radius;
+    }
 
-        bool hasSize() {
-            return radius != 0;
-        }
+    bool hasSize() {
+        return radius != 0;
+    }
 
-        GCirc!T abs() {
-            return GCirc!T(position.abs, radius.abs);
-        }
+    GCirc!T abs() {
+        return GCirc!T(position.abs, radius.abs);
     }
 }
 
@@ -1140,49 +1151,48 @@ struct GLine(T) {
     GVec2!T a; /// The start point of the line.
     GVec2!T b; /// The end point of the line.
 
-    @safe nothrow @nogc:
+    // @--
+    @safe nothrow @nogc pragma(inline, true):
 
-    pragma(inline, true) {
-        this(GVec2!T a, GVec2!T b) {
-            this.a = a;
-            this.b = b;
-        }
+    this(GVec2!T a, GVec2!T b) {
+        this.a = a;
+        this.b = b;
+    }
 
-        this(T ax, T ay, T bx, T by) {
-            this(GVec2!T(ax, ay), GVec2!T(bx, by));
-        }
+    this(T ax, T ay, T bx, T by) {
+        this(GVec2!T(ax, ay), GVec2!T(bx, by));
+    }
 
-        this(GVec2!T a, T bx, T by) {
-            this(a, GVec2!T(bx, by));
-        }
+    this(GVec2!T a, T bx, T by) {
+        this(a, GVec2!T(bx, by));
+    }
 
-        this(T ax, T ay, GVec2!T b) {
-            this(GVec2!T(ax, ay), b);
-        }
+    this(T ax, T ay, GVec2!T b) {
+        this(GVec2!T(ax, ay), b);
+    }
 
-        @trusted
-        ref T x1() {
-            return a.x;
-        }
+    @trusted
+    ref T x1() {
+        return a.x;
+    }
 
-        @trusted
-        ref T y1() {
-            return a.y;
-        }
+    @trusted
+    ref T y1() {
+        return a.y;
+    }
 
-        @trusted
-        ref T x2() {
-            return b.x;
-        }
+    @trusted
+    ref T x2() {
+        return b.x;
+    }
 
-        @trusted
-        ref T y2() {
-            return b.y;
-        }
+    @trusted
+    ref T y2() {
+        return b.y;
+    }
 
-        GLine!T abs() {
-            return GLine!T(a.abs, b.abs);
-        }
+    GLine!T abs() {
+        return GLine!T(a.abs, b.abs);
     }
 }
 
@@ -1196,6 +1206,7 @@ struct GTween(T) {
     Easing type;           /// Easing function used for interpolation.
     bool isYoyoing;        /// True if the tween is currently reversing direction (for yoyo mode).
 
+    // @--
     @safe nothrow @nogc:
 
     /// Creates a new tween.
@@ -1279,6 +1290,7 @@ struct SmoothToggle {
     float progress = 0.0f; /// Current progress, between 0.0 and 1.0 (inclusive).
     bool state;            /// Current target state.
 
+    // @--
     @safe nothrow @nogc:
 
     /// Creates a new toggle.
@@ -1347,7 +1359,7 @@ struct SmoothToggle {
     }
 }
 
-pragma(inline, true) @trusted {
+@trusted pragma(inline, true) {
     /// Returns `x` wrapped to the range [`a`, `b`], wrapping around when out of bounds.
     T wrap(T)(T x, T a, T b) {
         T result = void;
@@ -2557,9 +2569,11 @@ unittest {
 
 // Functions from the math.h header.
 // I copy-pasted them from wasip1libc-d.
+// @--
+private @trusted:
+
 version (JokaMathStubs) {
     // The 64-bit versions use polynomials and double-double tricks, and the float versions reuse them with fewer terms.
-    private @trusted {
     private bool _stdcSignBit(double x) {
         return ((*cast(ulong*) &x) >> 63) != 0;
     }
@@ -3180,9 +3194,7 @@ version (JokaMathStubs) {
         double stdc_floor(double x) => basicFloor64(x);
         float stdc_roundf(float x)  => basicRound(x);
         double stdc_round(double x) => basicRound64(x);
-    }
 } else {
-    private @trusted pragma(inline, true) {
         extern(C) pragma(mangle, "asinf") float stdc_asinf(float x);
         extern(C) pragma(mangle, "asin") double stdc_asin(double x);
         extern(C) pragma(mangle, "acosf") float stdc_acosf(float x);
@@ -3221,5 +3233,4 @@ version (JokaMathStubs) {
         extern(C) pragma(mangle, "floor")  double stdc_floor(double x);
         extern(C) pragma(mangle, "roundf") float stdc_roundf(float x);
         extern(C) pragma(mangle, "round")  double stdc_round(double x);
-    }
 }

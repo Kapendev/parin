@@ -48,7 +48,8 @@ struct MemoryContext {
     void* allocatorState;             /// The state passed to the realloc function.
     AllocatorReallocFunc reallocFunc; /// The realloc function. It defines how the state is used.
 
-    pragma(inline, true) @system nothrow:
+    // @--
+    @system nothrow @nogc pragma(inline, true):
 
     /// Allocates a block of memory.
     void* malloc(Sz alignment, Sz size, IStr file, Sz line) {
@@ -66,7 +67,7 @@ struct MemoryContext {
     }
 }
 
-nothrow {
+@system nothrow @nogc {
     alias AllocatorMallocFunc  = void* function(void* allocatorState, Sz alignment, Sz size, IStr file, Sz line);
     alias AllocatorReallocFunc = void* function(void* allocatorState, Sz alignment, void* oldPtr, Sz oldSize, Sz newSize, IStr file, Sz line);
     alias AllocatorFreeFunc    = void  function(void* allocatorState, Sz alignment, void* oldPtr, Sz oldSize, IStr file, Sz line);
@@ -76,7 +77,9 @@ nothrow {
 struct ScopedMemoryContext {
     MemoryContext _previousMemoryContext;
 
-    pragma(inline, true) @safe nothrow @nogc:
+    // @--
+    @safe nothrow @nogc pragma(inline, true):
+
     @disable this();
 
     this(MemoryContext newContext) {
@@ -101,7 +104,7 @@ ScopedMemoryContext ScopedMemoryContextDefault() {
 //   The attributes here might feel a bit random.
 //   For example, you could make malloc functions trusted.
 //   I am not the best at adding attributes, and I don't really care.
-@system nothrow {
+@system nothrow @nogc {
     version (JokaCustomMemory) {
         extern(C) void* jokaSystemRealloc(void* ptr, Sz size, Sz oldSize = 0, IStr file = __FILE__, Sz line = __LINE__);
 
@@ -116,45 +119,49 @@ ScopedMemoryContext ScopedMemoryContextDefault() {
         import memoryd = core.memory;
 
         void* jokaSystemMalloc(Sz size, IStr file = __FILE__, Sz line = __LINE__) {
-            return memoryd.GC.malloc(size);
+            alias F = extern(C) void* function(ulong sz, uint ba = 0, TypeInfo ti = null) @system nothrow @nogc;
+            auto f = cast(F) &memoryd.GC.malloc;
+            return f(size);
         }
 
         void* jokaSystemRealloc(void* ptr, Sz size, Sz oldSize = 0, IStr file = __FILE__, Sz line = __LINE__) {
-            if (size == 0) return null;
-            return memoryd.GC.realloc(ptr, size);
+            alias F = extern(C) void* function(void* p, ulong sz, uint ba = 0, TypeInfo ti = null) @system nothrow @nogc;
+            auto f = cast(F) &memoryd.GC.realloc;
+            if (size == 0) return null; else return f(ptr, size);
         }
 
         void jokaSystemFree(void* ptr, Sz oldSize = 0, IStr file = __FILE__, Sz line = __LINE__) {}
     } else {
-        private extern(C) pragma(mangle, "realloc") nothrow @nogc void* _stdc_realloc(void* ptr, size_t size);
+        private extern(C) pragma(mangle, "realloc") void* _stdc_realloc(void* ptr, size_t size);
 
         version (JokaMemoryStubs) {
             version (WebAssembly) {
                 import parin.joka.warena;
+
                 WasmArena __jokaMemoryArena;
 
-                private nothrow @nogc void* __joka_stdc_realloc(void* ptr, size_t size, size_t oldSize) {
+                private void* __joka_stdc_realloc(void* ptr, size_t size, size_t oldSize) {
                     return __jokaMemoryArena.realloc(0, ptr, oldSize, size);
                 }
             } else {
                 ubyte[kilobyte] __jokaMemoryArenaData = void;
                 Arena __jokaMemoryArena;
 
-                private nothrow @nogc void* __joka_stdc_realloc(void* ptr, size_t size, size_t oldSize) {
+                private void* __joka_stdc_realloc(void* ptr, size_t size, size_t oldSize) {
                     if (__jokaMemoryArena.capacity == 0) __jokaMemoryArena.ready(__jokaMemoryArenaData);
                     return __jokaMemoryArena.realloc(0, ptr, oldSize, size);
                 }
             }
 
-            private extern(C) pragma(mangle, "realloc") nothrow @nogc void* _stdc_realloc(void* ptr, size_t size) {
+            private extern(C) pragma(mangle, "realloc") void* _stdc_realloc(void* ptr, size_t size) {
                 return __joka_stdc_realloc(ptr, size, 0);
             }
 
-            private nothrow @nogc void* stdc_realloc(void* ptr, size_t size, size_t oldSize) {
+            private void* stdc_realloc(void* ptr, size_t size, size_t oldSize) {
                 return __joka_stdc_realloc(ptr, size, oldSize);
             }
         } else {
-            private nothrow @nogc void* stdc_realloc(void* ptr, size_t size, size_t oldSize) {
+            private void* stdc_realloc(void* ptr, size_t size, size_t oldSize) {
                 return _stdc_realloc(ptr, size);
             }
         }
@@ -163,12 +170,12 @@ ScopedMemoryContext ScopedMemoryContextDefault() {
         void* jokaSystemMalloc(Sz size, IStr file = __FILE__, Sz line = __LINE__) {
             if (size == 0) return null;
             auto result = stdc_realloc(null, size, 0);
-            static if (isTrackingMemory) {
+            static if (isTrackingMemory) { debug {
                 if (result) {
                     _memoryTrackingState.table[result] = _MemoryTrackingStateMallocInfo(file, line, size, false);
                     _memoryTrackingState.totalBytes += size;
                 }
-            }
+            }}
             return result;
         }
 
@@ -181,7 +188,7 @@ ScopedMemoryContext ScopedMemoryContextDefault() {
 
             void* result;
             if (ptr) {
-                static if (isTrackingMemory) {
+                static if (isTrackingMemory) { debug {
                     if (auto mallocValue = ptr in _memoryTrackingState.table) {
                         auto oldInfoSize = mallocValue.size;
                         auto oldInfoCanIgnore = mallocValue.canIgnore;
@@ -195,7 +202,7 @@ ScopedMemoryContext ScopedMemoryContextDefault() {
                     } else {
                         assert(0, "Invalid free.");
                     }
-                } else {
+                }} else {
                     result = stdc_realloc(ptr, size, oldSize);
                 }
             } else {
@@ -208,7 +215,7 @@ ScopedMemoryContext ScopedMemoryContextDefault() {
         void jokaSystemFree(void* ptr, Sz oldSize = 0, IStr file = __FILE__, Sz line = __LINE__) {
             if (ptr == null) return;
 
-            static if (isTrackingMemory) {
+            static if (isTrackingMemory) { debug {
                 if (auto mallocValue = ptr in _memoryTrackingState.table) {
                     auto oldInfoSize = mallocValue.size;
                     stdc_realloc(ptr, 0, oldSize);
@@ -217,7 +224,7 @@ ScopedMemoryContext ScopedMemoryContextDefault() {
                 } else {
                     assert(0, "Invalid free.");
                 }
-            } else {
+            }} else {
                 stdc_realloc(ptr, 0, oldSize);
             }
         }
@@ -246,168 +253,167 @@ ScopedMemoryContext ScopedMemoryContextDefault() {
         _memoryContext.free(0, ptr, oldSize, file, line);
     }
 
-    @trusted {
-        /// Allocates memory for a value without initializing it.
-        T* jokaMakeBlank(T)(IStr file = __FILE__, Sz line = __LINE__) {
-            version (JokaMallocOnly) {
-                static assert(0, "Templated single-allocation functions are disabled under `JokaMallocOnly`. Use `jokaMalloc` or containers.");
-            }
-            return cast(T*) jokaMalloc(T.sizeof, file, line);
+    // @--
+    @trusted:
+
+    /// Allocates memory for a value without initializing it.
+    T* jokaMakeBlank(T)(IStr file = __FILE__, Sz line = __LINE__) {
+        version (JokaMallocOnly) {
+            static assert(0, "Templated single-allocation functions are disabled under `JokaMallocOnly`. Use `jokaMalloc` or containers.");
         }
-
-        /// Allocates memory for a value and initializes it.
-        T* jokaMake(T)(IStr file = __FILE__, Sz line = __LINE__) {
-            auto result = jokaMakeBlank!T(file, line);
-            if (result) *result = T.init;
-            return result;
-        }
-
-        /// Allocates memory for a value and initializes it.
-        T* jokaMake(T)(const(T) value, IStr file = __FILE__, Sz line = __LINE__) {
-            auto result = jokaMakeBlank!T(file, line);
-            if (result) *result = cast(T) value;
-            return result;
-        }
-
-        /// Allocates a slice without initializing its elements.
-        T[] jokaMakeSliceBlank(T)(Sz length, IStr file = __FILE__, Sz line = __LINE__) {
-            auto result = (cast(T*) jokaMalloc(T.sizeof * length, file, line))[0 .. length];
-            if (result.ptr) return result;
-            return [];
-        }
-
-        /// Allocates a slice and initializes its elements.
-        T[] jokaMakeSlice(T)(Sz length, IStr file = __FILE__, Sz line = __LINE__) {
-            auto result = jokaMakeSliceBlank!T(length, file, line);
-            foreach (ref item; result) item = T.init;
-            return result;
-        }
-
-        /// Allocates a slice and initializes its elements.
-        T[] jokaMakeSlice(T)(Sz length, const(T) value, IStr file = __FILE__, Sz line = __LINE__) {
-            auto result = jokaMakeSliceBlank!T(length, file, line);
-            foreach (ref item; result) item = value;
-            return result;
-        }
-
-        /// Allocates a slice and initializes its elements.
-        T[] jokaMakeSlice(T)(const(T)[] values, IStr file = __FILE__, Sz line = __LINE__) {
-            auto result = jokaMakeSliceBlank!T(values.length, file, line);
-            if (result.ptr) jokaMemcpy(result.ptr, values.ptr, T.sizeof * values.length);
-            return result;
-        }
-
-        // NOTE: The resize and joint functions below are kinda part of the "blank" functions.
-        //   The first one will not initialize new memory, and the second one will zero new memory instead of default initializing it.
-        //   Joint allocations work like that because it's harder to initialize them manually.
-        //
-        //   In theory, you would want maybe three versions,
-        //   so `jokaResizeSlice`, `jokaResizeSliceBlank`, and `jokaResizeZero` for example,
-        //   but that is starting to look ugly.
-        //   I don't want to repeat the mistake that some libraries make where you have 20+ functions for basic stuff that you can do manually anyway.
-
-        /// Resizes a slice, with the previous pointer getting freed.
-        T[] jokaResizeSlice(T)(T* values, Sz length, Sz oldLength = 0, IStr file = __FILE__, Sz line = __LINE__) {
-            auto result = (cast(T*) jokaRealloc(values, T.sizeof * length, T.sizeof * oldLength, file, line))[0 .. length];
-            if (result.ptr) return result;
-            return [];
-        }
-
-        // NOTE: This function can be optimized by using only one `static foreach`.
-        /// Allocates a struct's slice fields in a single contiguous block without initializing them.
-        /// Free the entire block by freeing the first field's pointer.
-        T jokaMakeJointBlank(T)(Sz* outTotalBytes, Sz[] lengths...) if (is(T == struct)) {
-            enum commonAlignment = typeof(T.tupleof[0][0]).alignof;
-            if (lengths.length != T.tupleof.length) assert(0, "Lengths count doesn't match member count.");
-
-            Sz totalBytes;
-            static foreach (i, member; T.tupleof) {
-                static assert(
-                    is(typeof(member) : const(M)[], M) || isBufferContainerType!(typeof(member)),
-                    "Member `" ~ member.stringof ~ "` must be a slice or a buffer list.",
-                );
-                totalBytes = (totalBytes + (typeof(member[0]).alignof - 1)) & ~(typeof(member[0]).alignof - 1);
-                totalBytes += typeof(member[0]).sizeof * lengths[i];
-            }
-
-            auto memory = cast(ubyte*) jokaMalloc(totalBytes);
-            if (memory) {
-                if (outTotalBytes) *outTotalBytes = totalBytes;
-            } else {
-                if (outTotalBytes) *outTotalBytes = 0;
-                return T();
-            }
-
-            auto result = T();
-            auto offset = cast(Sz) 0;
-            static foreach (i, member; T.tupleof) {
-                offset = (offset + (typeof(member[0]).alignof - 1)) & ~(typeof(member[0]).alignof - 1);
-                static if (isBufferContainerType!(typeof(member))) {
-                    result.tupleof[i] = BufferList!(member.Item)(  (cast(typeof(member[0])*) (memory + offset))[0 .. lengths[i]]  );
-                } else {
-                    result.tupleof[i] = (  cast(typeof(member[0])*) (memory + offset)  )[0 .. lengths[i]];
-                }
-                offset += typeof(member[0]).sizeof * lengths[i];
-            }
-            return result;
-        }
-
-        /// Allocates a struct's slice fields in a single contiguous block and initializes them to zero.
-        /// Free the entire block by freeing the first field's pointer.
-        T jokaMakeJoint(T)(Sz[] lengths...) if (is(T == struct)) {
-            Sz totalBytes;
-            auto result = jokaMakeJointBlank!T(&totalBytes, lengths);
-            if (totalBytes) jokaMemset(result.tupleof[0].ptr, 0, totalBytes);
-            return result;
-        }
+        return cast(T*) jokaMalloc(T.sizeof, file, line);
     }
 
-    @trusted @nogc {
-        /// A realloc wrapper that always returns null.
-        void* nullAllocatorReallocWrapper(void* allocatorState, Sz alignment, void* oldPtr, Sz oldSize, Sz newSize, IStr file, Sz line) {
-            return null;
+    /// Allocates memory for a value and initializes it.
+    T* jokaMake(T)(IStr file = __FILE__, Sz line = __LINE__) {
+        auto result = jokaMakeBlank!T(file, line);
+        if (result) *result = T.init;
+        return result;
+    }
+
+    /// Allocates memory for a value and initializes it.
+    T* jokaMake(T)(const(T) value, IStr file = __FILE__, Sz line = __LINE__) {
+        auto result = jokaMakeBlank!T(file, line);
+        if (result) *result = cast(T) value;
+        return result;
+    }
+
+    /// Allocates a slice without initializing its elements.
+    T[] jokaMakeSliceBlank(T)(Sz length, IStr file = __FILE__, Sz line = __LINE__) {
+        auto result = (cast(T*) jokaMalloc(T.sizeof * length, file, line))[0 .. length];
+        if (result.ptr) return result;
+        return [];
+    }
+
+    /// Allocates a slice and initializes its elements.
+    T[] jokaMakeSlice(T)(Sz length, IStr file = __FILE__, Sz line = __LINE__) {
+        auto result = jokaMakeSliceBlank!T(length, file, line);
+        foreach (ref item; result) item = T.init;
+        return result;
+    }
+
+    /// Allocates a slice and initializes its elements.
+    T[] jokaMakeSlice(T)(Sz length, const(T) value, IStr file = __FILE__, Sz line = __LINE__) {
+        auto result = jokaMakeSliceBlank!T(length, file, line);
+        foreach (ref item; result) item = value;
+        return result;
+    }
+
+    /// Allocates a slice and initializes its elements.
+    T[] jokaMakeSlice(T)(const(T)[] values, IStr file = __FILE__, Sz line = __LINE__) {
+        auto result = jokaMakeSliceBlank!T(values.length, file, line);
+        if (result.ptr) jokaMemcpy(result.ptr, values.ptr, T.sizeof * values.length);
+        return result;
+    }
+
+    // NOTE: The resize and joint functions below are kinda part of the "blank" functions.
+    //   The first one will not initialize new memory, and the second one will zero new memory instead of default initializing it.
+    //   Joint allocations work like that because it's harder to initialize them manually.
+    //
+    //   In theory, you would want maybe three versions,
+    //   so `jokaResizeSlice`, `jokaResizeSliceBlank`, and `jokaResizeZero` for example,
+    //   but that is starting to look ugly.
+    //   I don't want to repeat the mistake that some libraries make where you have 20+ functions for basic stuff that you can do manually anyway.
+
+    /// Resizes a slice, with the previous pointer getting freed.
+    T[] jokaResizeSlice(T)(T* values, Sz length, Sz oldLength = 0, IStr file = __FILE__, Sz line = __LINE__) {
+        auto result = (cast(T*) jokaRealloc(values, T.sizeof * length, T.sizeof * oldLength, file, line))[0 .. length];
+        if (result.ptr) return result;
+        return [];
+    }
+
+    // NOTE: This function can be optimized by using only one `static foreach`.
+    /// Allocates a struct's slice fields in a single contiguous block without initializing them.
+    /// Free the entire block by freeing the first field's pointer.
+    T jokaMakeJointBlank(T)(Sz* outTotalBytes, Sz[] lengths...) if (is(T == struct)) {
+        enum commonAlignment = typeof(T.tupleof[0][0]).alignof;
+        if (lengths.length != T.tupleof.length) assert(0, "Lengths count doesn't match member count.");
+
+        Sz totalBytes;
+        static foreach (i, member; T.tupleof) {
+            static assert(
+                is(typeof(member) : const(M)[], M) || isBufferContainerType!(typeof(member)),
+                "Member `" ~ member.stringof ~ "` must be a slice or a buffer list.",
+            );
+            totalBytes = (totalBytes + (typeof(member[0]).alignof - 1)) & ~(typeof(member[0]).alignof - 1);
+            totalBytes += typeof(member[0]).sizeof * lengths[i];
         }
 
-        /// Configures a memory context to use the null allocator.
-        void jokaRestoreNullAllocatorSetup(ref MemoryContext context) {
-            context.allocatorState = null;
-            context.reallocFunc = &nullAllocatorReallocWrapper;
+        auto memory = cast(ubyte*) jokaMalloc(totalBytes);
+        if (memory) {
+            if (outTotalBytes) *outTotalBytes = totalBytes;
+        } else {
+            if (outTotalBytes) *outTotalBytes = 0;
+            return T();
         }
 
-        /// Configures a memory context to use the default allocator.
-        void jokaRestoreDefaultAllocatorSetup(ref MemoryContext context) {
-            context.allocatorState = null;
-            context.reallocFunc = &jokaSystemReallocWrapper;
-        }
-
-        /// Sets a memory context to the global context if it has no realloc function.
-        void jokaEnsureCapture(ref MemoryContext capture) {
-            if (capture.reallocFunc != null) return;
-            if (_memoryContext.reallocFunc == null) jokaRestoreDefaultAllocatorSetup(_memoryContext);
-            capture = _memoryContext;
-        }
-
-        /// Marks an allocation as ignored by the memory tracker.
-        auto ignoreLeak(T)(T ptr) {
-            static if (__traits(hasMember, T, "ignoreLeak")) {
-                return ptr.ignoreLeak();
-            } else static if (is(T : const(A)[], A)) {
-                static if (isTrackingMemory) {
-                    if (auto mallocValue = ptr.ptr in _memoryTrackingState.table) {
-                        mallocValue.canIgnore = true;
-                    }
-                }
-                return ptr;
-            } else static if (is(T : const(void)*)) {
-                static if (isTrackingMemory) {
-                    if (auto mallocValue = ptr in _memoryTrackingState.table) {
-                        mallocValue.canIgnore = true;
-                    }
-                }
-                return ptr;
+        auto result = T();
+        auto offset = cast(Sz) 0;
+        static foreach (i, member; T.tupleof) {
+            offset = (offset + (typeof(member[0]).alignof - 1)) & ~(typeof(member[0]).alignof - 1);
+            static if (isBufferContainerType!(typeof(member))) {
+                result.tupleof[i] = BufferList!(member.Item)(  (cast(typeof(member[0])*) (memory + offset))[0 .. lengths[i]]  );
             } else {
-                static assert(0, "Type doesn't implement the `ignoreLeak` function.");
+                result.tupleof[i] = (  cast(typeof(member[0])*) (memory + offset)  )[0 .. lengths[i]];
             }
+            offset += typeof(member[0]).sizeof * lengths[i];
+        }
+        return result;
+    }
+
+    /// Allocates a struct's slice fields in a single contiguous block and initializes them to zero.
+    /// Free the entire block by freeing the first field's pointer.
+    T jokaMakeJoint(T)(Sz[] lengths...) if (is(T == struct)) {
+        Sz totalBytes;
+        auto result = jokaMakeJointBlank!T(&totalBytes, lengths);
+        if (totalBytes) jokaMemset(result.tupleof[0].ptr, 0, totalBytes);
+        return result;
+    }
+
+    /// A realloc wrapper that always returns null.
+    void* nullAllocatorReallocWrapper(void* allocatorState, Sz alignment, void* oldPtr, Sz oldSize, Sz newSize, IStr file, Sz line) {
+        return null;
+    }
+
+    /// Configures a memory context to use the null allocator.
+    void jokaRestoreNullAllocatorSetup(ref MemoryContext context) {
+        context.allocatorState = null;
+        context.reallocFunc = &nullAllocatorReallocWrapper;
+    }
+
+    /// Configures a memory context to use the default allocator.
+    void jokaRestoreDefaultAllocatorSetup(ref MemoryContext context) {
+        context.allocatorState = null;
+        context.reallocFunc = cast(AllocatorReallocFunc) &jokaSystemReallocWrapper;
+    }
+
+    /// Sets a memory context to the global context if it has no realloc function.
+    void jokaEnsureCapture(ref MemoryContext capture) {
+        if (capture.reallocFunc != null) return;
+        if (_memoryContext.reallocFunc == null) jokaRestoreDefaultAllocatorSetup(_memoryContext);
+        capture = _memoryContext;
+    }
+
+    /// Marks an allocation as ignored by the memory tracker.
+    auto ignoreLeak(T)(T ptr) {
+        static if (__traits(hasMember, T, "ignoreLeak")) {
+            return ptr.ignoreLeak();
+        } else static if (is(T : const(A)[], A)) {
+            static if (isTrackingMemory) {
+                if (auto mallocValue = ptr.ptr in _memoryTrackingState.table) {
+                    mallocValue.canIgnore = true;
+                }
+            }
+            return ptr;
+        } else static if (is(T : const(void)*)) {
+            static if (isTrackingMemory) {
+                if (auto mallocValue = ptr in _memoryTrackingState.table) {
+                    mallocValue.canIgnore = true;
+                }
+            }
+            return ptr;
+        } else {
+            static assert(0, "Type doesn't implement the `ignoreLeak` function.");
         }
     }
 }
@@ -449,6 +455,7 @@ unittest {
         int[] indices;
         Vector2[] uvs;
 
+        // @--
         nothrow:
 
         void* ptr() {
@@ -483,6 +490,7 @@ unittest {
         BStr className;
         BStr characterName;
 
+        // @--
         nothrow:
 
         void* ptr() {
@@ -499,6 +507,7 @@ unittest {
         int healthMax = 100;
         int currentLevel = 1;
 
+        // @--
         nothrow:
 
         void free() {
@@ -523,7 +532,94 @@ unittest {
 
 // --- Containers
 
-@safe nothrow:
+/// Formats a string using a list and returns the resulting formatted string.
+/// The list is cleared before writing if `canAppend` is false.
+/// For details on formatting behavior, see the `fmtIntoBufferWithStrs` function in the `ascii` module.
+IStr fmtIntoList(S = LStr, A...)(ref S list, bool canAppend, InterpolationHeader header, A args, InterpolationFooter footer) {
+    // NOTE: Both `fmtStr` and `fmtArgs` can be copy-pasted when working with IES. Main copy is in the `fmt` function.
+    enum fmtStr = () {
+        Str result;
+        static foreach (i, T; A) {
+            static if (isInterLitType!T) { result ~= args[i].toString(); }
+            else static if (isInterExpType!T) { result ~= defaultAsciiFmtArgStr; }
+        }
+        return result;
+    }();
+    enum fmtArgs = () {
+        Str result;
+        static foreach (i, T; A) {
+            static if (isInterLitType!T || isInterExpType!T) {}
+            else { result ~= "args[" ~ i.stringof ~ "],"; }
+        }
+        return result;
+    }();
+    mixin("return fmtIntoList!S(list, canAppend, fmtStr,", fmtArgs, ");");
+}
+
+/// Prints formatted text to the given buffer.
+/// For details on formatting, see the `fmtIntoBuffer` function.
+IStr sprintf(S = LStr, A...)(ref S buffer, InterpolationHeader header, A args, InterpolationFooter footer) {
+    // NOTE: Both `fmtStr` and `fmtArgs` can be copy-pasted when working with IES. Main copy is in the `fmt` function.
+    enum fmtStr = () {
+        Str result;
+        static foreach (i, T; A) {
+            static if (isInterLitType!T) { result ~= args[i].toString(); }
+            else static if (isInterExpType!T) { result ~= defaultAsciiFmtArgStr; }
+        }
+        return result;
+    }();
+    enum fmtArgs = () {
+        Str result;
+        static foreach (i, T; A) {
+            static if (isInterLitType!T || isInterExpType!T) {}
+            else { result ~= "args[" ~ i.stringof ~ "],"; }
+        }
+        return result;
+    }();
+    mixin("return sprintf(buffer, fmtStr,", fmtArgs, ");");
+}
+
+/// Prints formatted text with a new line at the end to the given buffer.
+/// For details on formatting, see the `fmtIntoBuffer` function.
+IStr sprintfln(S = LStr, A...)(ref S buffer, InterpolationHeader header, A args, InterpolationFooter footer) {
+    // NOTE: Both `fmtStr` and `fmtArgs` can be copy-pasted when working with IES. Main copy is in the `fmt` function.
+    enum fmtStr = () {
+        Str result;
+        static foreach (i, T; A) {
+            static if (isInterLitType!T) { result ~= args[i].toString(); }
+            else static if (isInterExpType!T) { result ~= defaultAsciiFmtArgStr; }
+        }
+        return result;
+    }();
+    enum fmtArgs = () {
+        Str result;
+        static foreach (i, T; A) {
+            static if (isInterLitType!T || isInterExpType!T) {}
+            else { result ~= "args[" ~ i.stringof ~ "],"; }
+        }
+        return result;
+    }();
+    mixin("return sprintfln(buffer, fmtStr,", fmtArgs, ");");
+}
+
+/// Prints text to the given buffer.
+void sprint(S = LStr, A...)(ref S buffer, A args) {
+    version (JokaPrintfOnly) {
+        static assert(0, "Some `print`, `println`, and `printfln` style functions are disabled under `JokaPrintfOnly`. Use `printf` style functions.");
+    }
+
+    static if (is(A[0] == Sep)) {
+        foreach (i, arg; args[1 .. $]) {
+            if (i) sprintf(buffer, "{}", args[0].value);
+            sprintf(buffer, "{}", arg);
+        }
+    } else {
+        foreach (arg; args) sprintf(buffer, "{}", arg);
+    }
+}
+
+// @--
+@safe nothrow @nogc:
 
 /// The default list capacity. It is also the smallest list capacity.
 enum defaultListCapacity = 8;
@@ -545,7 +641,8 @@ struct List(T) {
     MemoryContext capture;
     bool canIgnoreLeak;
 
-    @safe nothrow:
+    // @--
+    @safe nothrow @nogc:
 
     this(MemoryContext capture, const(T)[] args...) {
         this.capture = capture;
@@ -554,20 +651,6 @@ struct List(T) {
 
     this(const(T)[] args...) {
         this(_memoryContext, args);
-    }
-
-    pragma(inline, true) @trusted @nogc {
-        Sz length() {
-            return items.length;
-        }
-
-        T* ptr() {
-            return items.ptr;
-        }
-
-        bool isEmpty() {
-            return length == 0;
-        }
     }
 
     @trusted
@@ -619,7 +702,6 @@ struct List(T) {
         items = items.ptr[0 .. items.length - 1];
     }
 
-    @nogc
     void removeShift(Sz i) {
         foreach (j; i .. length - 1) items[j] = items[j + 1];
         items = items[0 .. $ - 1];
@@ -630,7 +712,6 @@ struct List(T) {
         if (length) items = items.ptr[0 .. items.length - 1];
     }
 
-    @nogc
     void popFront() {
         if (length) removeShift(0);
     }
@@ -676,7 +757,6 @@ struct List(T) {
         foreach (ref item; items) item = cast(T) value;
     }
 
-    @nogc
     void clear() {
         items = items[0 .. 0];
     }
@@ -690,13 +770,11 @@ struct List(T) {
         canIgnoreLeak = false;
     }
 
-    @nogc
     void ignoreLeak() {
         canIgnoreLeak = true;
         items.ignoreLeak();
     }
 
-    @nogc
     IStr toStr() {
         static if (is(T == char)) {
             return items;
@@ -709,38 +787,51 @@ struct List(T) {
 
     // NOTE: This is the `sliceOps` mixin. It was replaced with this to make compile-times faster.
     //   Original: mixin sliceOps!(List!T, T);
-    pragma(inline, true) @trusted nothrow @nogc {
-        T[] opSlice(Sz dim)(Sz i, Sz j) {
-            return items[i .. j];
-        }
+    // @--
+    @trusted nothrow @nogc pragma(inline, true):
 
-        T[] opIndex() {
-            return items[];
-        }
+    Sz length() {
+        return items.length;
+    }
 
-        T[] opIndex(T[] slice) {
-            return slice;
-        }
+    T* ptr() {
+        return items.ptr;
+    }
 
-        ref T opIndex(Sz i) {
-            return items[i];
-        }
+    bool isEmpty() {
+        return length == 0;
+    }
 
-        void opIndexAssign(const(T) rhs) {
-            foreach(ref item; items) item = cast(T) rhs;
-        }
+    T[] opSlice(Sz dim)(Sz i, Sz j) {
+        return items[i .. j];
+    }
 
-        void opIndexAssign(const(T) rhs, Sz i) {
-            items[i] = cast(T) rhs;
-        }
+    T[] opIndex() {
+        return items[];
+    }
 
-        void opIndexOpAssign(const(char)[] op)(const(T) rhs, Sz i) {
-            mixin("items[i]", op, "= cast(T) rhs;");
-        }
+    T[] opIndex(T[] slice) {
+        return slice;
+    }
 
-        Sz opDollar(Sz dim)() {
-            return items.length;
-        }
+    ref T opIndex(Sz i) {
+        return items[i];
+    }
+
+    void opIndexAssign(const(T) rhs) {
+        foreach(ref item; items) item = cast(T) rhs;
+    }
+
+    void opIndexAssign(const(T) rhs, Sz i) {
+        items[i] = cast(T) rhs;
+    }
+
+    void opIndexOpAssign(const(char)[] op)(const(T) rhs, Sz i) {
+        mixin("items[i]", op, "= cast(T) rhs;");
+    }
+
+    Sz opDollar(Sz dim)() {
+        return items.length;
     }
 }
 
@@ -786,29 +877,12 @@ struct BufferList(T) {
         return true;
     }
 
+    // @--
     @safe nothrow @nogc:
 
     this(T[] data, const(T)[] args...) {
         this.data = data;
         append(args);
-    }
-
-    pragma(inline, true) @trusted {
-        T[] items() {
-            return data.ptr[0 .. length];
-        }
-
-        T* ptr() {
-            return data.ptr;
-        }
-
-        bool isEmpty() {
-            return length == 0;
-        }
-
-        Sz capacity() {
-            return data.length;
-        }
     }
 
     @trusted
@@ -898,38 +972,55 @@ struct BufferList(T) {
 
     // NOTE: This is the `sliceOps` mixin. It was replaced with this to make compile-times faster.
     //   Original: mixin sliceOps!(BufferList!T, T);
-    pragma(inline, true) @trusted nothrow @nogc {
-        T[] opSlice(Sz dim)(Sz i, Sz j) {
-            return items[i .. j];
-        }
+    // @--
+    @trusted nothrow @nogc pragma(inline, true):
 
-        T[] opIndex() {
-            return items[];
-        }
+    T[] items() {
+        return data.ptr[0 .. length];
+    }
 
-        T[] opIndex(T[] slice) {
-            return slice;
-        }
+    T* ptr() {
+        return data.ptr;
+    }
 
-        ref T opIndex(Sz i) {
-            return items[i];
-        }
+    bool isEmpty() {
+        return length == 0;
+    }
 
-        void opIndexAssign(const(T) rhs) {
-            foreach (ref item; items) item = cast(T) rhs;
-        }
+    Sz capacity() {
+        return data.length;
+    }
 
-        void opIndexAssign(const(T) rhs, Sz i) {
-            items[i] = cast(T) rhs;
-        }
+    T[] opSlice(Sz dim)(Sz i, Sz j) {
+        return items[i .. j];
+    }
 
-        void opIndexOpAssign(const(char)[] op)(const(T) rhs, Sz i) {
-            mixin("items[i]", op, "= cast(T) rhs;");
-        }
+    T[] opIndex() {
+        return items[];
+    }
 
-        Sz opDollar(Sz dim)() {
-            return items.length;
-        }
+    T[] opIndex(T[] slice) {
+        return slice;
+    }
+
+    ref T opIndex(Sz i) {
+        return items[i];
+    }
+
+    void opIndexAssign(const(T) rhs) {
+        foreach (ref item; items) item = cast(T) rhs;
+    }
+
+    void opIndexAssign(const(T) rhs, Sz i) {
+        items[i] = cast(T) rhs;
+    }
+
+    void opIndexOpAssign(const(char)[] op)(const(T) rhs, Sz i) {
+        mixin("items[i]", op, "= cast(T) rhs;");
+    }
+
+    Sz opDollar(Sz dim)() {
+        return items.length;
     }
 }
 
@@ -947,24 +1038,11 @@ struct FixedList(T, Sz N) {
     StaticArray!(T, N) data;
     Sz length;
 
+    // @--
     @safe nothrow @nogc:
 
     this(const(T)[] args...) {
         append(args);
-    }
-
-    pragma(inline, true) @trusted {
-        T[] items() {
-            return data.ptr[0 .. length];
-        }
-
-        T* ptr() {
-            return data.ptr;
-        }
-
-        bool isEmpty() {
-            return length == 0;
-        }
     }
 
     enum capacity = N;
@@ -1056,38 +1134,51 @@ struct FixedList(T, Sz N) {
 
     // NOTE: This is the `sliceOps` mixin. It was replaced with this to make compile-times faster.
     //   Original: mixin sliceOps!(FixedList!(T, N), T);
-    pragma(inline, true) @trusted nothrow @nogc {
-        T[] opSlice(Sz dim)(Sz i, Sz j) {
-            return items[i .. j];
-        }
+    // @--
+    @trusted nothrow @nogc pragma(inline, true):
 
-        T[] opIndex() {
-            return items[];
-        }
+    T[] items() {
+        return data.ptr[0 .. length];
+    }
 
-        T[] opIndex(T[] slice) {
-            return slice;
-        }
+    T* ptr() {
+        return data.ptr;
+    }
 
-        ref T opIndex(Sz i) {
-            return items[i];
-        }
+    bool isEmpty() {
+        return length == 0;
+    }
 
-        void opIndexAssign(const(T) rhs) {
-            foreach (ref item; items) item = cast(T) rhs;
-        }
+    T[] opSlice(Sz dim)(Sz i, Sz j) {
+        return items[i .. j];
+    }
 
-        void opIndexAssign(const(T) rhs, Sz i) {
-            items[i] = cast(T) rhs;
-        }
+    T[] opIndex() {
+        return items[];
+    }
 
-        void opIndexOpAssign(const(char)[] op)(const(T) rhs, Sz i) {
-            mixin("items[i]", op, "= cast(T) rhs;");
-        }
+    T[] opIndex(T[] slice) {
+        return slice;
+    }
 
-        Sz opDollar(Sz dim)() {
-            return items.length;
-        }
+    ref T opIndex(Sz i) {
+        return items[i];
+    }
+
+    void opIndexAssign(const(T) rhs) {
+        foreach (ref item; items) item = cast(T) rhs;
+    }
+
+    void opIndexAssign(const(T) rhs, Sz i) {
+        items[i] = cast(T) rhs;
+    }
+
+    void opIndexOpAssign(const(char)[] op)(const(T) rhs, Sz i) {
+        mixin("items[i]", op, "= cast(T) rhs;");
+    }
+
+    Sz opDollar(Sz dim)() {
+        return items.length;
     }
 }
 
@@ -1111,7 +1202,8 @@ struct SparseList(T, D = List!(SparseListItem!T)) if (isSparseContainerPartsVali
     Sz openIndex;
     Sz length;
 
-    @safe nothrow:
+    // @--
+    @safe nothrow @nogc:
 
     this(MemoryContext capture, const(T)[] args...) {
         data.capture = capture;
@@ -1122,22 +1214,18 @@ struct SparseList(T, D = List!(SparseListItem!T)) if (isSparseContainerPartsVali
         this(_memoryContext, args);
     }
 
-    @nogc
     Sz capacity() {
         return data.capacity;
     }
 
-    @nogc
     bool isEmpty() {
         return length == 0;
     }
 
-    @nogc
     bool has(Sz i) {
         return i < data.length && data[i].flag;
     }
 
-    @nogc
     ref T hotItem() {
         return opIndex(hotIndex);
     }
@@ -1211,7 +1299,6 @@ struct SparseList(T, D = List!(SparseListItem!T)) if (isSparseContainerPartsVali
         return appendSource(file, line, arg);
     }
 
-    @nogc
     void remove(Sz i) {
         if (!has(i)) assert(0, indexErrorMessage(i));
         data[i].flag = false;
@@ -1224,7 +1311,6 @@ struct SparseList(T, D = List!(SparseListItem!T)) if (isSparseContainerPartsVali
         data.reserve(capacity, file, line);
     }
 
-    @nogc
     void clear() {
         data.clear();
         hotIndex = 0;
@@ -1239,17 +1325,16 @@ struct SparseList(T, D = List!(SparseListItem!T)) if (isSparseContainerPartsVali
         length = 0;
     }
 
-    @nogc
     void ignoreLeak() {
         data.ignoreLeak();
     }
 
-    @nogc
     auto ids() {
         static struct Range {
             Item[] items;
             Sz id;
 
+            // @--
             @safe nothrow @nogc:
 
             bool empty() {
@@ -1271,12 +1356,12 @@ struct SparseList(T, D = List!(SparseListItem!T)) if (isSparseContainerPartsVali
         return Range(data.items, id);
     }
 
-    @nogc
     auto items() {
         static struct Range {
             Item[] items;
             Sz id;
 
+            // @--
             @safe nothrow @nogc:
 
             bool empty() {
@@ -1298,21 +1383,22 @@ struct SparseList(T, D = List!(SparseListItem!T)) if (isSparseContainerPartsVali
         return Range(data.items, id);
     }
 
-    @trusted @nogc {
-        ref T opIndex(Sz i) {
-            if (!has(i)) assert(0, indexErrorMessage(i));
-            return data[i].value;
-        }
+    // @--
+    @trusted @nogc:
 
-        void opIndexAssign(const(T) rhs, Sz i) {
-            if (!has(i)) assert(0, indexErrorMessage(i));
-            data[i].value = cast(T) rhs;
-        }
+    ref T opIndex(Sz i) {
+        if (!has(i)) assert(0, indexErrorMessage(i));
+        return data[i].value;
+    }
 
-        void opIndexOpAssign(IStr op)(const(T) rhs, Sz i) {
-            if (!has(i)) assert(0, indexErrorMessage(i));
-            mixin("data[i].value", op, "= cast(T) rhs;");
-        }
+    void opIndexAssign(const(T) rhs, Sz i) {
+        if (!has(i)) assert(0, indexErrorMessage(i));
+        data[i].value = cast(T) rhs;
+    }
+
+    void opIndexOpAssign(IStr op)(const(T) rhs, Sz i) {
+        if (!has(i)) assert(0, indexErrorMessage(i));
+        mixin("data[i].value", op, "= cast(T) rhs;");
     }
 }
 
@@ -1327,29 +1413,26 @@ struct GenList(T, D = SparseList!T, G = List!Gen) if (isGenContainerPartsValid!(
     D data;
     G generations;
 
-    @safe nothrow:
+    // @--
+    @safe nothrow @nogc:
 
     this(MemoryContext capture) {
         data.data.capture = capture;
         generations.capture = capture;
     }
 
-    @nogc
     Sz length() {
         return data.length;
     }
 
-    @nogc
     Sz capacity() {
         return data.capacity;
     }
 
-    @nogc
     bool isEmpty() {
         return length == 0;
     }
 
-    @nogc
     bool has(GenIndex i) {
         return data.has(i.value) && generations[i.value] == i.generation;
     }
@@ -1363,7 +1446,6 @@ struct GenList(T, D = SparseList!T, G = List!Gen) if (isGenContainerPartsValid!(
 
     alias push = append;
 
-    @nogc
     void remove(GenIndex i) {
         if (!has(i)) assert(0, genIndexErrorMessage(i.value, i.generation));
         data.remove(i.value);
@@ -1375,12 +1457,10 @@ struct GenList(T, D = SparseList!T, G = List!Gen) if (isGenContainerPartsValid!(
         generations.reserve(capacity, file, line);
     }
 
-    @nogc
     void clear() {
         foreach (id; ids) remove(id);
     }
 
-    @nogc
     void clearAndResetGenerations() {
         data.clear();
         generations.clear();
@@ -1391,19 +1471,18 @@ struct GenList(T, D = SparseList!T, G = List!Gen) if (isGenContainerPartsValid!(
         generations.free(file, line);
     }
 
-    @nogc
     void ignoreLeak() {
         data.ignoreLeak();
         generations.ignoreLeak();
     }
 
-    @nogc
     auto ids() {
         static struct Range {
             Gen[] generations;
             Item[] items;
             Gen id;
 
+            // @--
             @safe nothrow @nogc:
 
             bool empty() {
@@ -1425,13 +1504,13 @@ struct GenList(T, D = SparseList!T, G = List!Gen) if (isGenContainerPartsValid!(
         return Range(generations.items, data.data.items, id);
     }
 
-    @nogc
     auto items() {
         static struct Range {
             Gen[] generations;
             Item[] items;
             Gen id;
 
+            // @--
             @safe nothrow @nogc:
 
             bool empty() {
@@ -1453,21 +1532,22 @@ struct GenList(T, D = SparseList!T, G = List!Gen) if (isGenContainerPartsValid!(
         return Range(generations.items, data.data.items, id);
     }
 
-    @trusted @nogc {
-        ref T opIndex(GenIndex i) {
-            if (!has(i)) assert(0, genIndexErrorMessage(i.value, i.generation));
-            return data[i.value];
-        }
+    // @--
+    @trusted @nogc:
 
-        void opIndexAssign(const(T) rhs, GenIndex i) {
-            if (!has(i)) assert(0, genIndexErrorMessage(i.value, i.generation));
-            data[i.value] = cast(T) rhs;
-        }
+    ref T opIndex(GenIndex i) {
+        if (!has(i)) assert(0, genIndexErrorMessage(i.value, i.generation));
+        return data[i.value];
+    }
 
-        void opIndexOpAssign(IStr op)(const(T) rhs, GenIndex i) {
-            if (!has(i)) assert(0, genIndexErrorMessage(i.value, i.generation));
-            mixin("data[i.value]", op, "= cast(T) rhs;");
-        }
+    void opIndexAssign(const(T) rhs, GenIndex i) {
+        if (!has(i)) assert(0, genIndexErrorMessage(i.value, i.generation));
+        data[i.value] = cast(T) rhs;
+    }
+
+    void opIndexOpAssign(IStr op)(const(T) rhs, GenIndex i) {
+        if (!has(i)) assert(0, genIndexErrorMessage(i.value, i.generation));
+        mixin("data[i.value]", op, "= cast(T) rhs;");
     }
 }
 
@@ -1497,20 +1577,19 @@ struct GBitList(T, D = List!T) if (__traits(isUnsigned, T)) {
         return shift;
     }();
 
-    @safe nothrow:
+    // @--
+    @safe nothrow @nogc:
 
     this(MemoryContext capture) {
         buckets.capture = capture;
     }
 
-    pragma(inline, true) @nogc {
-        Sz capacity() {
-            return cast(Sz) (buckets.length * bucketCapacity);
-        }
+    Sz capacity() {
+        return cast(Sz) (buckets.length * bucketCapacity);
+    }
 
-        bool isEmpty() {
-            return length == 0;
-        }
+    bool isEmpty() {
+        return length == 0;
     }
 
     bool append(const(bool)[] args...) {
@@ -1536,13 +1615,11 @@ struct GBitList(T, D = List!T) if (__traits(isUnsigned, T)) {
         return false;
     }
 
-    @nogc
     void remove(Sz i) {
         opIndexAssign(opIndex(length - 1), i);
         length -= 1;
     }
 
-    @nogc
     void removeShift(Sz i) {
         foreach (j; i .. length - 1) {
             opIndexAssign(opIndex(j + 1), j);
@@ -1550,12 +1627,10 @@ struct GBitList(T, D = List!T) if (__traits(isUnsigned, T)) {
         length -= 1;
     }
 
-    @nogc
     void pop() {
         if (length) length -= 1;
     }
 
-    @nogc
     void popFront() {
         if (length) removeShift(0);
     }
@@ -1569,7 +1644,6 @@ struct GBitList(T, D = List!T) if (__traits(isUnsigned, T)) {
     bool resize(Sz newLength, IStr file = __FILE__, Sz line = __LINE__) {
     */
 
-    @nogc
     void fill(const(bool) value) {
         foreach (i; 0 .. length) opIndexAssign(value, i);
     }
@@ -1589,25 +1663,25 @@ struct GBitList(T, D = List!T) if (__traits(isUnsigned, T)) {
         length = 0;
     }
 
-    @nogc
     void ignoreLeak() {
         buckets.ignoreLeak();
     }
 
-    @trusted @nogc {
-        bool opIndex(Sz i) {
-            if (i >= length) assert(0, indexErrorMessage(i));
-            return (buckets[i >> bucketShiftAmount] >> (i & bucketIndexMask)) & one;
-        }
+    // @--
+    @trusted:
 
-        void opIndexAssign(const(bool) rhs, Sz i) {
-            if (i >= length) assert(0, indexErrorMessage(i));
-            auto mask = cast(T) (one << (i & bucketIndexMask));
-            if (rhs) {
-                buckets[i >> bucketShiftAmount] |= mask;
-            } else {
-                buckets[i >> bucketShiftAmount] &= cast(T) ~mask;
-            }
+    bool opIndex(Sz i) {
+        if (i >= length) assert(0, indexErrorMessage(i));
+        return (buckets[i >> bucketShiftAmount] >> (i & bucketIndexMask)) & one;
+    }
+
+    void opIndexAssign(const(bool) rhs, Sz i) {
+        if (i >= length) assert(0, indexErrorMessage(i));
+        auto mask = cast(T) (one << (i & bucketIndexMask));
+        if (rhs) {
+            buckets[i >> bucketShiftAmount] |= mask;
+        } else {
+            buckets[i >> bucketShiftAmount] &= cast(T) ~mask;
         }
     }
 }
@@ -1627,7 +1701,8 @@ struct Grid(T, D = List!T) if (isBasicContainerType!D) {
     Sz rowCount;
     Sz colCount;
 
-    @safe nothrow:
+    // @--
+    @safe nothrow @nogc:
 
     this(MemoryContext capture) {
         tiles.capture = capture;
@@ -1644,7 +1719,7 @@ struct Grid(T, D = List!T) if (isBasicContainerType!D) {
         fill(value);
     }
 
-    pragma(inline, true) @trusted nothrow @nogc {
+    @trusted nothrow @nogc pragma(inline, true) {
         Sz length() {
             return tiles.length;
         }
@@ -1718,12 +1793,10 @@ struct Grid(T, D = List!T) if (isBasicContainerType!D) {
         colCount = newColCount;
     }
 
-    @nogc
     void fill(T value) {
         tiles.fill(value);
     }
 
-    @nogc
     void clear() {
         tiles.clear();
         rowCount = 0;
@@ -1736,7 +1809,6 @@ struct Grid(T, D = List!T) if (isBasicContainerType!D) {
         colCount = 0;
     }
 
-    @nogc
     void ignoreLeak() {
         tiles.ignoreLeak();
     }
@@ -1753,6 +1825,7 @@ struct Arena {
     // Extra data for users of this type.
     Arena* next;
 
+    // @--
     @trusted nothrow @nogc:
 
     this(ubyte* data, Sz capacity) {
@@ -1910,11 +1983,18 @@ struct GrowingArena {
     Arena* head;
     Arena* current;
     Sz chunkCapacity;
+    MemoryContext capture;
 
-    @trusted nothrow:
+    // @--
+    @trusted nothrow @nogc:
+
+    this(MemoryContext capture, Sz chunkCapacity, IStr file = __FILE__, Sz line = __LINE__) {
+        this.capture = capture;
+        ready(chunkCapacity, file, line);
+    }
 
     this(Sz chunkCapacity, IStr file = __FILE__, Sz line = __LINE__) {
-        ready(chunkCapacity, file, line);
+        this(_memoryContext, chunkCapacity, file, line);
     }
 
     void ready(Sz newChunkCapacity, IStr file = __FILE__, Sz line = __LINE__) {
@@ -1928,11 +2008,12 @@ struct GrowingArena {
 
     // Allocates a chunk and its memory. Returns null if any allocation fails.
     Arena* _makeChunk(Sz capacity, IStr file, Sz line) {
-        auto chunk = cast(Arena*) jokaSystemMalloc(Arena.sizeof, file, line);
+        jokaEnsureCapture(capture);
+        auto chunk = cast(Arena*) capture.malloc(0, Arena.sizeof, file, line);
         if (chunk == null) return null;
-        auto chunkData = cast(ubyte*) jokaSystemMalloc(capacity, file, line);
+        auto chunkData = cast(ubyte*) capture.malloc(0, capacity, file, line);
         if (chunkData == null) {
-            jokaSystemFree(chunk, Arena.sizeof, file, line);
+            capture.free(0, chunk, Arena.sizeof, file, line);
             return null;
         }
         chunk.ready(chunkData, capacity);
@@ -2025,8 +2106,8 @@ struct GrowingArena {
         auto chunk = head;
         while (chunk) {
             auto next = chunk.next;
-            jokaSystemFree(chunk.data, chunk.capacity, file, line);
-            jokaSystemFree(chunk, typeof(*chunk).sizeof, file, line);
+            capture.free(0, chunk.data, chunk.capacity, file, line);
+            capture.free(0, chunk, typeof(*chunk).sizeof, file, line);
             chunk = next;
         }
         head = null;
@@ -2034,6 +2115,7 @@ struct GrowingArena {
         chunkCapacity = 0;
     }
 
+    // @--
     @trusted nothrow @nogc:
 
     void clear() {
@@ -2055,6 +2137,7 @@ struct _ScopedArena(T) {
     T* _currentArena;
     Sz _currentArenaCheckpointOffset;
 
+    // @--
     @trusted nothrow:
 
     @nogc
@@ -2122,7 +2205,7 @@ void* arenaAllocatorReallocWrapper(void* allocatorState, Sz alignment, void* old
     return (cast(Arena*) allocatorState).realloc(alignment, oldPtr, oldSize, newSize, file, line);
 }
 
-@trusted
+@trusted @nogc
 void* growingArenaAllocatorReallocWrapper(void* allocatorState, Sz alignment, void* oldPtr, Sz oldSize, Sz newSize, IStr file, Sz line) {
     return (cast(GrowingArena*) allocatorState).realloc(alignment, oldPtr, oldSize, newSize, file, line);
 }
@@ -2145,7 +2228,7 @@ IStr genIndexErrorMessage(Sz value, Sz generation) {
     return fmtSignedGroup(fmtStrs, value, generation);
 }
 
-pragma(inline, true) @trusted @nogc {
+@trusted @nogc pragma(inline, true) {
     Sz findListCapacity(Sz length, Sz currentCapacity = 0) {
         Sz result = currentCapacity ? currentCapacity : defaultListCapacity;
         if (result + 1 == length) return result + result;
@@ -2212,30 +2295,6 @@ IStr fmtIntoList(S = LStr, A...)(ref S list, bool canAppend, IStr fmtStr, A args
     return fmtIntoListWithStrs!S(list, canAppend, fmtStr, _fmtIntoBufferSliceBuffer[0 .. args.length]);
 }
 
-/// Formats a string using a list and returns the resulting formatted string.
-/// The list is cleared before writing if `canAppend` is false.
-/// For details on formatting behavior, see the `fmtIntoBufferWithStrs` function in the `ascii` module.
-IStr fmtIntoList(S = LStr, A...)(ref S list, bool canAppend, InterpolationHeader header, A args, InterpolationFooter footer) {
-    // NOTE: Both `fmtStr` and `fmtArgs` can be copy-pasted when working with IES. Main copy is in the `fmt` function.
-    enum fmtStr = () {
-        Str result;
-        static foreach (i, T; A) {
-            static if (isInterLitType!T) { result ~= args[i].toString(); }
-            else static if (isInterExpType!T) { result ~= defaultAsciiFmtArgStr; }
-        }
-        return result;
-    }();
-    enum fmtArgs = () {
-        Str result;
-        static foreach (i, T; A) {
-            static if (isInterLitType!T || isInterExpType!T) {}
-            else { result ~= "args[" ~ i.stringof ~ "],"; }
-        }
-        return result;
-    }();
-    mixin("return fmtIntoList!S(list, canAppend, fmtStr,", fmtArgs, ");");
-}
-
 /// Prints formatted text to the given buffer.
 /// For details on formatting, see the `fmtIntoBuffer` function.
 IStr sprintf(S = LStr, A...)(ref S buffer, IStr fmtStr, A args) {
@@ -2244,29 +2303,6 @@ IStr sprintf(S = LStr, A...)(ref S buffer, IStr fmtStr, A args) {
     } else {
         return fmtIntoBuffer(buffer, fmtStr, args);
     }
-}
-
-/// Prints formatted text to the given buffer.
-/// For details on formatting, see the `fmtIntoBuffer` function.
-IStr sprintf(S = LStr, A...)(ref S buffer, InterpolationHeader header, A args, InterpolationFooter footer) {
-    // NOTE: Both `fmtStr` and `fmtArgs` can be copy-pasted when working with IES. Main copy is in the `fmt` function.
-    enum fmtStr = () {
-        Str result;
-        static foreach (i, T; A) {
-            static if (isInterLitType!T) { result ~= args[i].toString(); }
-            else static if (isInterExpType!T) { result ~= defaultAsciiFmtArgStr; }
-        }
-        return result;
-    }();
-    enum fmtArgs = () {
-        Str result;
-        static foreach (i, T; A) {
-            static if (isInterLitType!T || isInterExpType!T) {}
-            else { result ~= "args[" ~ i.stringof ~ "],"; }
-        }
-        return result;
-    }();
-    mixin("return sprintf(buffer, fmtStr,", fmtArgs, ");");
 }
 
 /// Prints formatted text with a new line at the end to the given buffer.
@@ -2291,45 +2327,6 @@ IStr sprintfln(S = LStr, A...)(ref S buffer, IStr fmtStr, A args) {
         if (text.length == buffer.length) return buffer[0 .. 0];
         buffer[text.length] = '\n';
         return buffer[0 .. text.length + 1];
-    }
-}
-
-/// Prints formatted text with a new line at the end to the given buffer.
-/// For details on formatting, see the `fmtIntoBuffer` function.
-IStr sprintfln(S = LStr, A...)(ref S buffer, InterpolationHeader header, A args, InterpolationFooter footer) {
-    // NOTE: Both `fmtStr` and `fmtArgs` can be copy-pasted when working with IES. Main copy is in the `fmt` function.
-    enum fmtStr = () {
-        Str result;
-        static foreach (i, T; A) {
-            static if (isInterLitType!T) { result ~= args[i].toString(); }
-            else static if (isInterExpType!T) { result ~= defaultAsciiFmtArgStr; }
-        }
-        return result;
-    }();
-    enum fmtArgs = () {
-        Str result;
-        static foreach (i, T; A) {
-            static if (isInterLitType!T || isInterExpType!T) {}
-            else { result ~= "args[" ~ i.stringof ~ "],"; }
-        }
-        return result;
-    }();
-    mixin("return sprintfln(buffer, fmtStr,", fmtArgs, ");");
-}
-
-/// Prints text to the given buffer.
-void sprint(S = LStr, A...)(ref S buffer, A args) {
-    version (JokaPrintfOnly) {
-        static assert(0, "Some `print`, `println`, and `printfln` style functions are disabled under `JokaPrintfOnly`. Use `printf` style functions.");
-    }
-
-    static if (is(A[0] == Sep)) {
-        foreach (i, arg; args[1 .. $]) {
-            if (i) sprintf(buffer, "{}", args[0].value);
-            sprintf(buffer, "{}", arg);
-        }
-    } else {
-        foreach (arg; args) sprintf(buffer, "{}", arg);
     }
 }
 

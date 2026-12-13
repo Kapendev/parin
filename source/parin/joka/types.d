@@ -100,7 +100,8 @@ struct GenIndex {
     enum invalidData  = Gen.max; /// Data indicating an error.
     enum invalidIndex = GenIndex(invalidData, invalidData); /// An invalid generational index.
 
-    pragma(inline, true) @safe nothrow @nogc:
+    // @--
+    @safe nothrow @nogc pragma(inline, true):
 
     /// Returns true if the index is invalid.
     bool isNone() {
@@ -121,6 +122,7 @@ struct StaticArray(T, Sz N) {
     enum length   = N; /// The length of the array.
     enum capacity = N; /// The capacity of the array.
 
+    // @--
     @trusted nothrow @nogc:
 
     /// Makes a static array.
@@ -141,7 +143,8 @@ struct ForeignSlice(T) {
     Sz length; /// The length of the slice.
     alias this = items;
 
-    pragma(inline, true) @trusted nothrow @nogc:
+    // @--
+    @trusted nothrow @nogc pragma(inline, true):
 
     /// Creates a slice from parts.
     this(T* ptr, Sz length) {
@@ -174,6 +177,7 @@ struct GBitSet(T) if (__traits(isUnsigned, T)) {
     enum one      = cast(T) 1;                  /// Typed one constant.
     enum capacity = cast(Sz) (bits.sizeof * 8); /// The capacity of the bit set.
 
+    // @--
     @trusted nothrow @nogc:
 
     /// Returns the number of set bits.
@@ -192,6 +196,7 @@ struct GBitSet(T) if (__traits(isUnsigned, T)) {
         static struct Range {
             T remaining;
 
+            // @--
             @safe nothrow @nogc:
 
             bool empty() {
@@ -226,7 +231,8 @@ struct GBitSet(T) if (__traits(isUnsigned, T)) {
         return (high == Sz.max) ? -1 : cast(int) high;
     }
 
-    pragma(inline, true) @trusted nothrow @nogc:
+    // @--
+    @trusted nothrow @nogc pragma(inline, true):
 
     /// Returns true if any bit is set.
     bool any() {
@@ -277,6 +283,7 @@ struct Maybe(T) {
     Fault _fault = Fault.some;
     T _data;
 
+    // @--
     @safe nothrow @nogc:
 
     /// Creates a value.
@@ -383,6 +390,7 @@ struct Option(T) {
     static if (!isPtr) bool _isSome;
     T _data;
 
+    // @--
     @trusted nothrow @nogc:
 
     /// Creates a value.
@@ -480,6 +488,7 @@ struct Result(T, E, Sz tagSize = 0) {
     Tag _isSome;
     ResultUnion _data;
 
+    // @--
     @trusted nothrow @nogc:
 
     /// Creates a value.
@@ -590,6 +599,7 @@ struct Union(A...) if (A.length != 0) {
         }
     }
 
+    // @--
     @trusted nothrow @nogc:
 
     static foreach (i, T; A) {
@@ -716,7 +726,7 @@ IStr indexErrorMessage(Sz i) {
     return fmtSignedGroup(fmtStrs, i);
 }
 
-pragma(inline, true) @safe nothrow @nogc {
+@safe nothrow @nogc pragma(inline, true) {
     /// Returns an option from a maybe.
     Option!T toForeignMaybe(T)(Maybe!T value) {
         if (value.isSome) {
@@ -1131,6 +1141,7 @@ unittest {
 
 // --- ASCII
 
+// @--
 @safe:
 
 version (JokaSmallFootprint) {
@@ -1204,6 +1215,7 @@ struct Floating {
     double value = 0.0; /// The value.
     uint precision;     /// The number of digits after the dot.
 
+    // @--
     @safe nothrow @nogc:
 
     /// Returns a temporary string representation.
@@ -1446,6 +1458,7 @@ IStr fmt(A...)(InterpolationHeader header, A args, InterpolationFooter footer) {
     return mixin("fmt(fmtStr,", fmtArgs, ")");
 }
 
+// @--
 @safe nothrow @nogc:
 
 /// Formats into an internal static ring buffer and returns the slice.
@@ -1643,6 +1656,7 @@ struct CodepointDecodeResult {
     dchar value = '?'; /// The decoded codepoint, or '?' on invalid data.
     Sz size = 0;       /// The number of bytes consumed. Zero means no valid codepoint was decoded.
 
+    // @--
     @safe nothrow @nogc:
 
     /// Returns true when a codepoint was decoded.
@@ -2146,6 +2160,7 @@ struct ByLineRange {
     IStr slice;
     bool canTrim;
 
+    // @--
     @safe nothrow @nogc:
 
     this(IStr view, bool canTrim = false) {

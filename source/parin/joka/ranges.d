@@ -22,6 +22,7 @@ struct NumericRange(I) {
         this.step = step;
     }
 
+    // @--
     pragma(inline, true):
 
     bool empty() {
@@ -42,6 +43,7 @@ struct ArrayRange(T) {
     const(T)[] data;
     Sz index;
 
+    // @--
     pragma(inline, true):
 
     bool empty() {
@@ -243,6 +245,7 @@ struct SplitterRange {
     char delimiter;
     IStr current;
 
+    // @--
     @safe nothrow @nogc:
 
     this(IStr data, char delimiter) {
@@ -289,6 +292,7 @@ struct ArgToken {
 struct ArgTokenRange {
     const(IStr)[] args;
 
+    // @--
     @safe nothrow @nogc:
 
     @trusted

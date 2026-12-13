@@ -195,6 +195,7 @@ unittest {
     assert(tmxMap[1, 1] == 3);
 }
 
+// @--
 @safe nothrow @nogc:
 
 /// A tile with a texture atlas id, size, and position.
@@ -206,6 +207,7 @@ struct Tile {
     byte idOffset; /// An offset added to the id when sampling the atlas.
     Vec2 position; /// The position of the tile.
 
+    // @--
     @safe nothrow @nogc:
 
     /// Constructs a tile with the given size, id, and position.
@@ -341,7 +343,8 @@ struct GTileMap(Sz N) {
     enum maxLayerCapacity    = maxLayerRowColCount * maxLayerRowColCount; /// Maximum layer size.
     enum extraTileCount      = 1;                                         /// Extra tile padding added when computing visible tile ranges.
 
-    @safe nothrow:
+    // @--
+    @safe nothrow @nogc:
 
     /// Constructs a tile map with the given row and column count and tile size.
     this(Sz rowCount, Sz colCount, short tileWidth, short tileHeight, IStr file = __FILE__, Sz line = __LINE__) {
@@ -355,7 +358,7 @@ struct GTileMap(Sz N) {
         this(maxLayerRowColCount, maxLayerRowColCount, tileWidth, tileHeight, file, line);
     }
 
-    pragma(inline, true) @nogc {
+    pragma(inline, true) {
         /// Returns a reference to the tile id at the given row, column, and layer.
         @trusted
         ref short opIndex(Sz row, Sz col, Sz layerId = 0) {
@@ -583,6 +586,7 @@ struct GTileMap(Sz N) {
         layers.free(file, line);
     }
 
+    // @--
     @safe nothrow @nogc:
 
     /// Sets the active row and column count without reallocating. Asserts if either value exceeds the hard limit.
@@ -746,6 +750,7 @@ struct GAstar(Sz N) {
     enum maxCapacity    = maxRowColCount * maxRowColCount; /// Maximum grid size. Any grid with this many cells or fewer works.
     enum noIndex        = ushort.max;                      /// The value used for cells without an index.
 
+    // @--
     @safe nothrow @nogc:
 
     /// Finds the shortest path from the start cell to the target cell.
@@ -908,6 +913,7 @@ struct SpriteAnimationGroup2 {
 
     enum angleStep = 180.0f; /// The angle step in degrees used to snap the input angle.
 
+    // @--
     @safe nothrow @nogc:
 
     /// Picks an animation based on the given angle in degrees.
@@ -926,6 +932,7 @@ struct SpriteAnimationGroup4 {
 
     enum angleStep = 90.0f; /// The angle step in degrees used to snap the input angle.
 
+    // @--
     @safe nothrow @nogc:
 
     /// Picks an animation based on the given angle in degrees.
@@ -949,6 +956,7 @@ struct SpriteAnimationGroup8 {
 
     enum angleStep = 45.0f; /// The angle step in degrees used to snap the input angle.
 
+    // @--
     @safe nothrow @nogc:
 
     /// Picks an animation based on the given angle in degrees.
@@ -967,6 +975,7 @@ struct SpriteAnimationGroup16 {
 
     enum angleStep = 22.5f; /// The angle step in degrees used to snap the input angle.
 
+    // @--
     @safe nothrow @nogc:
 
     /// Picks an animation based on the given angle in degrees.
@@ -989,6 +998,7 @@ struct Sprite {
     Hook hook;                  /// A value representing the origin point of the drawn object when origin is zero.
     Flip flip;                  /// A value representing flipping orientations.
 
+    // @--
     @safe nothrow @nogc:
 
     /// Initializes the sprite with the specified size, atlas position, and optional world position.
@@ -1011,119 +1021,119 @@ struct Sprite {
         this(width, height, atlasLeft, atlasTop, Vec2(), hook);
     }
 
-    pragma(inline, true) {
-        /// Returns a reference to the x component of the sprite position.
-        @trusted
-        ref float x() {
-            return position.x;
-        }
+    /// Updates the state of the sprite.
+    void update(float dt) {
+        if (!isActive || isPaused) return;
+        if (animation.canRepeat) frameProgress = fmod(frameProgress + animation.frameSpeed * dt, animation.frameCount);
+        else frameProgress = min(frameProgress + animation.frameSpeed * dt, animation.frameCount - epsilon);
+    }
 
-        /// Returns a reference to the y component of the sprite position.
-        @trusted
-        ref float y() {
-            return position.y;
-        }
+    /// Starts playing a new animation, optionally preserving current frame progress.
+    void play(SpriteAnimation newAnimation, bool canKeepProgress = false) {
+        if (animation == newAnimation) return;
+        if (!canKeepProgress) frameProgress = 0.0f;
+        animation = newAnimation;
+        isPaused = false;
+    }
 
-        /// Returns the size of the sprite as a 2D vector.
-        Vec2 size() {
-            return Vec2(width, height);
-        }
+    // @--
+    pragma(inline, true):
 
-        /// Returns the bounding rectangle of the sprite, adjusted by the hook.
-        Rect area() {
-            return Rect(position, width, height).area(hook); // NOTE: Can be bad if someone sets a custom origin in the options.
-        }
+    /// Returns a reference to the x component of the sprite position.
+    @trusted
+    ref float x() {
+        return position.x;
+    }
 
-        /// Returns true if the sprite has a non-zero size.
-        bool hasSize() {
-            return width != 0 && height != 0;
-        }
+    /// Returns a reference to the y component of the sprite position.
+    @trusted
+    ref float y() {
+        return position.y;
+    }
 
-        /// Returns true if the sprite is currently active (running).
-        bool isActive() {
-            return animation.frameCount != 0;
-        }
+    /// Returns the size of the sprite as a 2D vector.
+    Vec2 size() {
+        return Vec2(width, height);
+    }
 
-        /// Returns true if the sprite has an animation assigned.
-        bool hasAnimation() {
-            return isActive;
-        }
+    /// Returns the bounding rectangle of the sprite, adjusted by the hook.
+    Rect area() {
+        return Rect(position, width, height).area(hook); // NOTE: Can be bad if someone sets a custom origin in the options.
+    }
 
-        /// Returns true if the sprite is on the first animation frame.
-        bool hasFirstFrame() {
-            return hasAnimation ? frame == 0 : false;
-        }
+    /// Returns true if the sprite has a non-zero size.
+    bool hasSize() {
+        return width != 0 && height != 0;
+    }
 
-        /// Returns true if the sprite is on the last animation frame.
-        bool hasLastFrame() {
-            return hasAnimation ? frame == animation.frameCount - 1 : false;
-        }
+    /// Returns true if the sprite is currently active (running).
+    bool isActive() {
+        return animation.frameCount != 0;
+    }
 
-        /// Returns true if the sprite is on the first animation frame progress.
-        bool hasFirstFrameProgress() {
-            return hasAnimation ? frameProgress.fequals(0.0f) : false;
-        }
+    /// Returns true if the sprite has an animation assigned.
+    bool hasAnimation() {
+        return isActive;
+    }
 
-        /// Returns true if the sprite is on the last animation frame progress.
-        bool hasLastFrameProgress() {
-            return hasAnimation ? frameProgress.fequals(animation.frameCount - epsilon) : false;
-        }
+    /// Returns true if the sprite is on the first animation frame.
+    bool hasFirstFrame() {
+        return hasAnimation ? frame == 0 : false;
+    }
 
-        /// Returns the current animation frame of the sprite.
-        int frame() {
-            return cast(int) frameProgress;
-        }
+    /// Returns true if the sprite is on the last animation frame.
+    bool hasLastFrame() {
+        return hasAnimation ? frame == animation.frameCount - 1 : false;
+    }
 
-        /// Resets the animation frame of the sprite.
-        void reset(int resetFrame = 0) {
-            frameProgress = resetFrame;
-        }
+    /// Returns true if the sprite is on the first animation frame progress.
+    bool hasFirstFrameProgress() {
+        return hasAnimation ? frameProgress.fequals(0.0f) : false;
+    }
 
-        /// Starts playing a new animation, optionally preserving current frame progress.
-        void play(SpriteAnimation newAnimation, bool canKeepProgress = false) {
-            if (animation == newAnimation) return;
-            if (!canKeepProgress) frameProgress = 0.0f;
-            animation = newAnimation;
-            isPaused = false;
-        }
+    /// Returns true if the sprite is on the last animation frame progress.
+    bool hasLastFrameProgress() {
+        return hasAnimation ? frameProgress.fequals(animation.frameCount - epsilon) : false;
+    }
 
-        /// Stops the current animation of the sprite.
-        void stop() {
-            play(SpriteAnimation());
-        }
+    /// Returns the current animation frame of the sprite.
+    int frame() {
+        return cast(int) frameProgress;
+    }
 
-        /// Pauses the current animation of the sprite.
-        void pause() {
-            isPaused = true;
-        }
+    /// Resets the animation frame of the sprite.
+    void reset(int resetFrame = 0) {
+        frameProgress = resetFrame;
+    }
 
-        /// Resumes the current animation of the sprite.
-        void resume() {
-            isPaused = false;
-        }
+    /// Stops the current animation of the sprite.
+    void stop() {
+        play(SpriteAnimation());
+    }
 
-        /// Toggles the paused state of the sprite.
-        void toggleIsPaused() {
-            if (isPaused) resume();
-            else pause();
-        }
+    /// Pauses the current animation of the sprite.
+    void pause() {
+        isPaused = true;
+    }
 
-        /// Updates the state of the sprite.
-        void update(float dt) {
-            if (!isActive || isPaused) return;
-            if (animation.canRepeat) frameProgress = fmod(frameProgress + animation.frameSpeed * dt, animation.frameCount);
-            else frameProgress = min(frameProgress + animation.frameSpeed * dt, animation.frameCount - epsilon);
-        }
+    /// Resumes the current animation of the sprite.
+    void resume() {
+        isPaused = false;
+    }
 
-        /// Moves the sprite to follow the target position at the specified speed.
-        void followPosition(Vec2 target, float delta) {
-            position = position.moveTo(target, Vec2(delta));
-        }
+    /// Toggles the paused state of the sprite.
+    void toggleIsPaused() {
+        if (isPaused) resume(); else pause();
+    }
 
-        /// Moves the sprite to follow the target position with gradual slowdown.
-        void followPositionWithSlowdown(Vec2 target, float delta, float slowdown) {
-            position = position.moveToWithSlowdown(target, Vec2(delta), slowdown);
-        }
+    /// Moves the sprite to follow the target position at the specified speed.
+    void followPosition(Vec2 target, float delta) {
+        position = position.moveTo(target, Vec2(delta));
+    }
+
+    /// Moves the sprite to follow the target position with gradual slowdown.
+    void followPositionWithSlowdown(Vec2 target, float delta, float slowdown) {
+        position = position.moveToWithSlowdown(target, Vec2(delta), slowdown);
     }
 }
 
@@ -1154,6 +1164,7 @@ struct SpriteStackLighting {
     float progressRange = 0.80f;      /// The range of the `lightingProgress`. See `makeColor` functions.
     bool isActive       = false;      /// Used by the `*IfIsActive` functions.
 
+    // @--
     @safe nothrow @nogc:
 
     /// Returns a new color. Value `lightingProgress` should be between 0.0 and 1.0 (inclusive).
@@ -1192,6 +1203,7 @@ struct GTimer(alias elapsedTickTimeFunc) {
     float stopTimeElapsedTimeBuffer = 0.0f; /// Buffer storing the elapsed time after stopping.
     bool canRepeat;                         /// Whether the timer restarts automatically after completion.
 
+    // @--
     @safe nothrow @nogc:
 
     /// Initializes the timer with the specified duration and repeat behavior.
@@ -1409,6 +1421,7 @@ struct StoryValue {
 
     alias this = data;
 
+    // @--
     @safe nothrow @nogc:
 
     static foreach (Type; StoryValueData.Types) {
@@ -1462,7 +1475,8 @@ struct Story {
     FixedList!(IStr, defaultStoryFixedListCapacity) procedureCallBuffer; /// The buffer returned by `procedure`.
     FixedList!(IStr, defaultStoryFixedListCapacity) menuCallBuffer;      /// The buffer returned by `menu`.
 
-    @safe nothrow:
+    // @--
+    @safe nothrow @nogc:
 
     /// Splits the script into lines and finds the labels.
     @trusted
@@ -1769,6 +1783,7 @@ struct Story {
         this = Story.init;
     }
 
+    // @--
     @safe nothrow @nogc:
 
     /// Returns the line at the given index.
@@ -2051,6 +2066,7 @@ struct BoxMover {
     float gravityFallFactor = 0.7f;
     float decelerationFactor = 0.3f;
 
+    // @--
     @safe nothrow @nogc:
 
     this(float speed, float acceleration = 0.0f, float gravity = 0.0f, float jump = 0.0f) {
@@ -2129,7 +2145,8 @@ struct BoxWorld {
     int gridTileWidth;
     int gridTileHeight;
 
-    @safe nothrow:
+    // @--
+    @safe nothrow @nogc:
 
     this(Sz capacity, IStr file = __FILE__, Sz line = __LINE__) {
         reserve(capacity, file, line);
@@ -2222,6 +2239,7 @@ struct BoxWorld {
         gridTileHeight = 0;
     }
 
+    // @--
     @safe nothrow @nogc:
 
     void disableGrid() {
@@ -2843,6 +2861,7 @@ struct ViewportInfo {
     Vec2 physicalSize; /// The maximum size that the viewport can be.
     float scale;       /// The minimum ratio between minSize and maxSize.
 
+    // @--
     @safe nothrow @nogc:
 
     /// Update the info based on the given sizes.
