@@ -1076,7 +1076,7 @@ int randi() {
 }
 
 float randf() {
-    return rl.GetRandomValue(0, cast(int) float.max) / cast(float) cast(int) float.max;
+    return rl.GetRandomValue(0, int.min) / cast(float) int.min;
 }
 
 Vec2 toCanvasPoint(Vec2 point, ref Camera camera, Vec2 canvasSize) {
