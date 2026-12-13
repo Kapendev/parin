@@ -419,11 +419,11 @@ ScopedMemoryContext ScopedMemoryContextDefault() {
 }
 
 /// Returns a summary of memory leaks and invalid frees detected by the memory tracker.
-@trusted nothrow
+@trusted nothrow @nogc
 IStr memoryTrackingInfo() {
     static IStr infoBuffer;
 
-    static if (isTrackingMemory) {
+    static if (isTrackingMemory) { debug {
         auto finalLength = _memoryTrackingState.table.length;
         foreach (_, value; _memoryTrackingState.table) {
             if (value.canIgnore) finalLength -= 1;
@@ -439,7 +439,7 @@ IStr memoryTrackingInfo() {
             infoBuffer ~= fmt("  {}:{}: leaks {} bytes\n", value.file, value.line, value.size);
         }
         return infoBuffer;
-    } else {
+    }} else {
         return "No memory tracking data available in release or BetterC builds.\n";
     }
 }
