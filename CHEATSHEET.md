@@ -396,7 +396,7 @@ void beginClip(Rect area);
 /// Ends the active clipping region.
 void endClip();
 /// Begins a depth sort. Works only with textures.
-void beginDepthSort(DepthSortMode mode = DepthSortMode.topDown);
+void beginDepthSort(DepthSortMode mode);
 /// Ends a depth sort. Works only with textures.
 void endDepthSort();
 
@@ -1293,9 +1293,7 @@ enum Gamepad : ubyte {
 
 /// Depth sorting modes.
 enum DepthSortMode : ubyte {
-    topDown,        /// Sorts with: Layer + Y + Call Order
-    topDownFast,    /// Sorts with: Layer + Y
-    topDownFastest, /// Sorts with: Y
-    layered,        /// Sorts with: Layer + Call Order
+    topDown, /// Sorts with: Layer + Y + Call Order
+    layered, /// Sorts with: Layer + Call Order
 }
 ```

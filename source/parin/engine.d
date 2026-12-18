@@ -133,10 +133,8 @@ enum EngineFlag : EngineFlags {
 
 /// Depth sorting modes.
 enum DepthSortMode : ubyte {
-    topDown,        /// Sorts with: Layer + Y + Call Order
-    topDownFast,    /// Sorts with: Layer + Y
-    topDownFastest, /// Sorts with: Y
-    layered,        /// Sorts with: Layer + Call Order
+    topDown, /// Sorts with: Layer + Y + Call Order
+    layered, /// Sorts with: Layer + Call Order
 }
 
 /// Internal representation of a viewport within the engine.
@@ -653,20 +651,6 @@ struct DepthSort {
     }
 
     extern(C)
-    int _parinSortTopDownFast(const(void)* a, const(void)* b) {
-        auto pair1 = cast(DepthSortPair*) a;
-        auto pair2 = cast(DepthSortPair*) b;
-        return (pair1.layer < pair2.layer || (pair1.layer == pair2.layer && pair1.y < pair2.y)) ? -1 : 1;
-    }
-
-    extern(C)
-    int _parinSortTopDownFastest(const(void)* a, const(void)* b) {
-        auto pair1 = cast(DepthSortPair*) a;
-        auto pair2 = cast(DepthSortPair*) b;
-        return (pair1.y < pair2.y) ? -1 : 1;
-    }
-
-    extern(C)
     int _parinSortLayered(const(void)* a, const(void)* b) {
         auto pair1 = cast(DepthSortPair*) a;
         auto pair2 = cast(DepthSortPair*) b;
@@ -685,6 +669,7 @@ struct DepthSort {
 @trusted
 void openWindow(int width, int height, const(IStr)[] args, IStr title = defaultEngineTitle, bool vsyncOff = false) {
     _engineState = cast(EngineState*) jokaMalloc(EngineState.sizeof);
+    if (_engineState == null) return;
     *_engineState = EngineState.init;
     _engineState.depthSortData = DepthSortData(32768); // NOTE: MAGIC NUMBER LOL.
     _engineState.tasks.push(Task());
@@ -700,7 +685,7 @@ void openWindow(int width, int height, const(IStr)[] args, IStr title = defaultE
                 static foreach (i, member; engineCliArgs.tupleof) {
                     if (tempArg.startsWith(member.stringof)) {
                         static if (is(typeof(engineCliArgs.tupleof[i]) == bool)) {
-                            engineCliArgs.tupleof[i] = true;
+                            if (tempArg == member.stringof) engineCliArgs.tupleof[i] = true;
                         } else static if (is(typeof(engineCliArgs.tupleof[i]) == int)) {
                             engineCliArgs.tupleof[i] = cast(int) tempArg[tempArg.findEnd(engineCliArgEqualsSymbol) + 1 .. $].toSigned().getOr();
                         } else static if (is(typeof(engineCliArgs.tupleof[i]) == string)) {
@@ -734,7 +719,7 @@ void openWindow(int width, int height, const(IStr)[] args, IStr title = defaultE
 @trusted
 void openWindowC(int width, int height, int argc, IStrz* argv, IStrz title = defaultEngineTitle, bool vsyncOff = false) {
     IStr[128] argsBuffer = void;
-    auto args = argsBuffer[0 .. argc];
+    auto args = argsBuffer[0 .. min(argsBuffer.length, argc)];
     foreach (i, ref arg; args) arg = argv[i].strzToStr();
     openWindow(width, height, args, title.strzToStr(), vsyncOff);
 }
@@ -1985,7 +1970,7 @@ void endClip() {
 }
 
 /// Begins a depth sort. Works only with textures.
-void beginDepthSort(DepthSortMode mode = DepthSortMode.topDown) {
+void beginDepthSort(DepthSortMode mode) {
     if (_engineState.depthSortActive == true) assert(0, "Call `endDepthSort` after `beginDepthSort`.");
     _engineState.depthSortData.commandBuffer.clear();
     _engineState.depthSortData.pairBuffer.clear();
@@ -2002,12 +1987,6 @@ void endDepthSort() {
     with (DepthSortMode) final switch (_engineState.depthSortMode) {
         case topDown:
             stdc.qsort(_engineState.depthSortData.pairBuffer.ptr, _engineState.depthSortData.pairBuffer.length, DepthSortPair.sizeof, &_parinSortTopDown);
-            break;
-        case topDownFast:
-            stdc.qsort(_engineState.depthSortData.pairBuffer.ptr, _engineState.depthSortData.pairBuffer.length, DepthSortPair.sizeof, &_parinSortTopDownFast);
-            break;
-        case topDownFastest:
-            stdc.qsort(_engineState.depthSortData.pairBuffer.ptr, _engineState.depthSortData.pairBuffer.length, DepthSortPair.sizeof, &_parinSortTopDownFastest);
             break;
         case layered:
             stdc.qsort(_engineState.depthSortData.pairBuffer.ptr, _engineState.depthSortData.pairBuffer.length, DepthSortPair.sizeof, &_parinSortLayered);

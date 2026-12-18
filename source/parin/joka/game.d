@@ -492,7 +492,7 @@ struct GTileMap(Sz N) {
         emptyTileId = -1;
         bool canResizeHard = layerId >= layers.length;
         while (layerId >= layers.length) {
-            layers.appendBlank(file, line);
+            if (layers.appendBlank(file, line)) break;
             layers[$ - 1].clear();
         }
         if (canResizeHard) resizeHard(maxLayerRowColCount, maxLayerRowColCount, file, line);

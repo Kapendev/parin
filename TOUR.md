@@ -285,7 +285,7 @@ void beginClip(Rect area);
 /// Ends the active clipping region.
 void endClip();
 /// Begins a depth sort. Works only with textures.
-void beginDepthSort(DepthSortMode mode = DepthSortMode.topDown);
+void beginDepthSort(DepthSortMode mode);
 /// Ends a depth sort. Works only with textures.
 void endDepthSort();
 

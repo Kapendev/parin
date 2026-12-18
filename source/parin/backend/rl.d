@@ -132,6 +132,7 @@ void openWindow(int width, int height, IStr title, bool vsync, int fpsMax, int w
 
     // Create the null values.
     _backendState = cast(BackendState*) jokaMalloc(BackendState.sizeof);
+    if (_backendState == null) return;
     *_backendState = BackendState.init;
     _backendState.textures.push(RlTexture());
     _backendState.fonts.push(RlFont());
@@ -221,6 +222,7 @@ void closeWindow() {
 Maybe!Surface loadSurface(IStr path, IStr file = __FILE__, Sz line = __LINE__) {
     auto image = rl.LoadImage(path.toStrz().getOr());
     if (image.data == null) return Maybe!Surface(Fault.cannotFind);
+    rl.ImageFormat(&image, rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
 
     auto result = Surface(image.width, image.height, file, line);
     jokaMemcpy(result.pixels.ptr, image.data, Rgba.sizeof * image.width * image.height);
@@ -231,6 +233,7 @@ Maybe!Surface loadSurface(IStr path, IStr file = __FILE__, Sz line = __LINE__) {
 Maybe!Surface loadSurface(const(ubyte)[] memory, IStr ext = ".png", IStr file = __FILE__, Sz line = __LINE__) {
     auto image = rl.LoadImageFromMemory(ext.toStrz().getOr(), memory.ptr, cast(int) memory.length);
     if (image.data == null) return Maybe!Surface(Fault.cannotFind);
+    rl.ImageFormat(&image, rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
 
     auto result = Surface(image.width, image.height, file, line);
     jokaMemcpy(result.pixels.ptr, image.data, Rgba.sizeof * image.width * image.height);
@@ -247,6 +250,7 @@ Maybe!ResourceId loadTexture(IStr path) {
 Maybe!ResourceId loadTexture(const(ubyte)[] memory, IStr ext = ".png") {
     auto image = rl.LoadImageFromMemory(ext.toStrz().getOr(), memory.ptr, cast(int) memory.length);
     if (image.data == null) return Maybe!ResourceId(Fault.invalid);
+
     auto resource = rl.LoadTextureFromImage(image);
     rl.UnloadImage(image);
     if (resource.id == 0) return Maybe!ResourceId(Fault.cannotFind);
@@ -277,11 +281,18 @@ Maybe!ResourceId loadFont(ResourceId texture, int tileWidth, int tileHeight) {
     newResource.glyphPadding = 0;
     newResource.texture = oldResource.data;
     newResource.recs = cast(rl.Rectangle*) rl.MemAlloc(cast(uint) (maxCount * rl.Rectangle.sizeof));
+    if (newResource.recs == null) {
+        return Maybe!ResourceId(Fault.some);
+    }
     foreach (i; 0 .. maxCount) {
         newResource.recs[i].position = Vec2((i % colCount) * tileWidth, (i / colCount) * tileHeight);
         newResource.recs[i].size = Vec2(tileWidth, tileHeight);
     }
     newResource.glyphs = cast(rl.GlyphInfo*) rl.MemAlloc(cast(uint) (maxCount * rl.GlyphInfo.sizeof));
+    if (newResource.glyphs == null) {
+        rl.MemFree(newResource.recs);
+        return Maybe!ResourceId(Fault.some);
+    }
     // NOTE: From SP to how many thing can fit in the texture and `SP + maxCount` is the last character.
     //   Values outside of ASCII can be used to add funny symbols.
     foreach (i; 0 .. maxCount) {
@@ -980,6 +991,11 @@ Fault takeScreenshot(IStr path, ResourceId canvasViewportId, bool hasAlpha) {
             int imageHeight = image.height;
             Rgba[] imagePixels = rl.LoadImageColors(image)[0 .. imageWidth * imageHeight];
             Rgba[] imageData = (cast(Rgba*) rl.MemAlloc(cast(int) (imagePixels.length * Rgba.sizeof)))[0 .. imagePixels.length];
+            if (imageData.ptr == null) {
+                rl.UnloadImageColors(imagePixels.ptr);
+                rl.UnloadImage(image);
+                return Fault.some;
+            }
             foreach (i, pixel; imagePixels) {
                 imageData[i] = pixel;
                 imageData[i].a = 255;

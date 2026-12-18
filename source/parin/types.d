@@ -218,39 +218,44 @@ struct Surface {
 
     alias this = pixels;
 
+    @safe nothrow @nogc:
+
+    /// Creates a new surface with the specified pixels, width, and height.
+    this(Rgba[] pixels, int width, int height) {
+        auto size = max(width * height, 0);
+        if (size == 0) return;
+        this.pixels = pixels;
+        this.width = max(width, 0);
+        this.height = max(height, 0);
+    }
+
     /// Creates a new surface with the specified width, and height.
-    @safe nothrow
     this(int width, int height, IStr file = __FILE__, Sz line = __LINE__) {
+        auto size = max(width * height, 0);
+        if (size == 0) return;
+        this.pixels = jokaMakeSlice!Rgba(size, file, line);
+        this.width = max(width, 0);
+        this.height = max(height, 0);
         this.isOwning = true;
-        this(jokaMakeSlice!Rgba(width * height, file, line), width, height);
     }
 
     /// Frees the memory if it is owning it and resets the state.
-    @trusted nothrow
+    @trusted
     void free(IStr file = __FILE__, Sz line = __LINE__) {
         if (isOwning) jokaFree(pixels.ptr);
         this = Surface();
     }
 
-    @safe nothrow @nogc:
+    pragma(inline, true):
 
-    /// Creates a new surface with the specified pixels, width, and height.
-    this(Rgba[] pixels, int width, int height) {
-        this.pixels = pixels;
-        this.width = width;
-        this.height = height;
+    /// Returns the size of the surface as a vector.
+    Vec2 size() {
+        return Vec2(width, height);
     }
 
-    pragma(inline, true) {
-        /// Returns the size of the surface as a vector.
-        Vec2 size() {
-            return Vec2(width, height);
-        }
-
-        /// Returns the number of bytes per row of pixels.
-        int pitch() {
-            return cast(int) (width * Rgba.sizeof);
-        }
+    /// Returns the number of bytes per row of pixels.
+    int pitch() {
+        return cast(int) (width * Rgba.sizeof);
     }
 
     /// Fills the entire surface with a single color.

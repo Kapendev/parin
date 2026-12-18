@@ -223,7 +223,7 @@ Fault readFileIntoBuffer(L = LStr)(IStr path, ref L listBuffer, bool binaryMode)
     version (ReadWriteFileIsEmpty) {
         return Fault.some;
     } else {
-        auto pathStrz = toStrz(path);
+        auto pathStrz = path.toStrz();
         if (!pathStrz.isSome) return Fault.overflow;
         auto file = stdc.fopen(pathStrz.xx, binaryMode ? "rb" : "r");
         if (file == null) return Fault.cannotOpen;
@@ -243,22 +243,29 @@ Fault readFileIntoBuffer(L = LStr)(IStr path, ref L listBuffer, bool binaryMode)
         }
 
         static if (L.hasFixedCapacity) {
-            if (listBuffer.capacity < fileSize) {
+            if (listBuffer.capacity < fileSize + !binaryMode) {
                 stdc.fclose(file);
                 return Fault.overflow;
             }
         }
         listBuffer.resizeBlank(fileSize);
+        if (!binaryMode) {
+            listBuffer.resizeBlank(fileSize + 1);
+            listBuffer[$ - 1] = '\0';
+            listBuffer.resizeBlank(fileSize);
+        }
         if (listBuffer.length != cast(Sz) fileSize) {
             stdc.fclose(file);
             return Fault.overflow;
         }
         auto readCount = stdc.fread(listBuffer.items.ptr, 1, fileSize, file);
-        if (readCount != cast(Sz) fileSize) {
-            // NOTE: In text mode, some platforms convert line endings, so fewer bytes than the file size can be a valid read.
+        if (readCount != cast(Sz) fileSize) { // NOTE: In text mode, some platforms convert line endings, so fewer bytes than the file size can be a valid read.
             if (binaryMode || stdc.ferror(file) != 0) {
                 stdc.fclose(file);
                 return Fault.cannotRead;
+            }
+            if (!binaryMode) {
+                listBuffer[readCount] = '\0';
             }
             listBuffer.resizeBlank(readCount);
         }
@@ -305,7 +312,7 @@ Fault writeFile(IStr path, IStr text, bool binaryMode) {
     version (ReadWriteFileIsEmpty) {
         return Fault.some;
     } else {
-        auto pathStrz = toStrz(path);
+        auto pathStrz = path.toStrz();
         if (!pathStrz.isSome) return Fault.overflow;
         auto file = stdc.fopen(pathStrz.xx(), binaryMode ? "wb" : "w");
         if (file == null) return Fault.cannotOpen;

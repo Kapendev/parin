@@ -2722,7 +2722,12 @@ Maybe!T toEnum(T, bool noCase = false, bool canIgnoreSpaceAndSymbol = false)(ISt
 Maybe!IStrz toStrz(IStr str) {
     static char[defaultAsciiBufferSize] buffer = void;
 
-    if (buffer.length < str.length + 1) return Maybe!IStrz(Fault.overflow);
+    if (buffer.length < str.length + 1) {
+        auto error = Maybe!IStrz(Fault.overflow);
+        error._data = ""; // NOTE: Some C APIs cry when they see null.
+        return error;
+    }
+
     buffer.copyChars(str);
     buffer[str.length] = '\0';
     return Maybe!IStrz(buffer.ptr);

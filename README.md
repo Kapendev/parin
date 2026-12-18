@@ -43,12 +43,12 @@ Major features:
 - [Atlas-based animation library](examples/basics/_012_sprite.d)
 - [Efficient tile map structures](examples/basics/_011_map.d)
 - [Simple UI library (WIP)](examples/basics/_023_ui.d)
-- Includes bindings for [Steamworks](source/parin/bindings/steam.d), [ENet](source/parin/bindings/enet.d) & [microui](source/parin/addons/microui.d)
+- Bindings for [Steamworks](source/parin/bindings/steam.d), [ENet](source/parin/bindings/enet.d) & [microui](source/parin/addons/microui.d)
 
 ## Quick Start
 
 This section shows how to install Parin using [DUB](https://dub.pm/).
-Create a new folder and run the following commands inside it:
+Create a new folder and run the following commands inside it to create a window:
 
 ```sh
 dub init -t parin
@@ -227,25 +227,6 @@ Yes. Parin includes bindings for [Steamworks](https://partner.steamgames.com/doc
 See the [integration](examples/integrations/) examples.
 The binaries themselves are not included, so they need to be downloaded or built and linked separately.
 
-### How can I reduce the compiled binary size?
-
-One option is disabling audio with the `ParinNoAudio` version.
-Audio-related functions become no-ops, allowing the linker to drop them (about 426 KB).
-
-Example:
-
-```sh
-ldc2 ... -d-version=ParinNoAudio
-```
-
-The final executable can also be compressed with a tool like [UPX](https://upx.github.io/):
-
-```sh
-upx -9 app
-```
-
-The smallest expected size is around a few hundred kilobytes (about 385 KB last time checked).
-
 ### Recommended tools?
 
 - Editor: [Zed](https://zed.dev/)
@@ -270,6 +251,25 @@ The [arsd](https://github.com/adamdruppe/arsd) libraries may help.
 
 With Rin, a small tool that runs dialogue scripts in the terminal.
 See [packages/rin](packages/rin) for how to use it.
+
+### How can I reduce the compiled binary size?
+
+One option is disabling audio with the `ParinNoAudio` version.
+Audio-related functions become no-ops, allowing the linker to drop them (about 426 KB).
+
+Example:
+
+```sh
+ldc2 ... -d-version=ParinNoAudio
+```
+
+The final executable can also be compressed with a tool like [UPX](https://upx.github.io/):
+
+```sh
+upx -9 app
+```
+
+The smallest expected size is around a few hundred kilobytes (about 385 KB last time checked).
 
 ### Are the Parin assets free to use?
 

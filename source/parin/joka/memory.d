@@ -161,14 +161,26 @@ ScopedMemoryContext ScopedMemoryContextDefault() {
                 return __joka_stdc_realloc(ptr, size, oldSize);
             }
         } else {
+            private extern(C) pragma(mangle, "malloc") void* _stdc_malloc(size_t size);
+            private extern(C) pragma(mangle, "free") void _stdc_free(void* ptr);
+
             private void* stdc_realloc(void* ptr, size_t size, size_t oldSize) {
-                return _stdc_realloc(ptr, size);
+                if (ptr) {
+                    if (size) {
+                        return _stdc_realloc(ptr, size);
+                    } else {
+                        _stdc_free(ptr);
+                        return null;
+                    }
+                } else if (size) {
+                    return _stdc_malloc(size);
+                }
+                return null;
             }
         }
 
         /// Allocates a block of memory.
         void* jokaSystemMalloc(Sz size, IStr file = __FILE__, Sz line = __LINE__) {
-            if (size == 0) return null;
             auto result = stdc_realloc(null, size, 0);
             static if (isTrackingMemory) { debug {
                 if (result) {
@@ -181,32 +193,25 @@ ScopedMemoryContext ScopedMemoryContextDefault() {
 
         /// Reallocates a block of memory.
         void* jokaSystemRealloc(void* ptr, Sz size, Sz oldSize = 0, IStr file = __FILE__, Sz line = __LINE__) {
-            if (size == 0) {
-                jokaSystemFree(ptr, oldSize, file, line);
-                return null;
-            }
-
+            if (ptr == null) return jokaSystemMalloc(size, file, line);
+            if (size == 0) { jokaSystemFree(ptr, oldSize, file, line); return null; }
             void* result;
-            if (ptr) {
-                static if (isTrackingMemory) { debug {
-                    if (auto mallocValue = ptr in _memoryTrackingState.table) {
-                        auto oldInfoSize = mallocValue.size;
-                        auto oldInfoCanIgnore = mallocValue.canIgnore;
-                        result = stdc_realloc(ptr, size, oldSize);
-                        if (result) {
-                            if (ptr != result) _memoryTrackingState.table.remove(ptr);
-                            _memoryTrackingState.table[result] = _MemoryTrackingStateMallocInfo(file, line, size, oldInfoCanIgnore);
-                            _memoryTrackingState.totalBytes += size;
-                            _memoryTrackingState.totalBytes -= oldInfoSize;
-                        }
-                    } else {
-                        assert(0, "Invalid free.");
-                    }
-                }} else {
+            static if (isTrackingMemory) { debug {
+                if (auto mallocValue = ptr in _memoryTrackingState.table) {
+                    auto oldInfoSize = mallocValue.size;
+                    auto oldInfoCanIgnore = mallocValue.canIgnore;
                     result = stdc_realloc(ptr, size, oldSize);
+                    if (result) {
+                        if (ptr != result) _memoryTrackingState.table.remove(ptr);
+                        _memoryTrackingState.table[result] = _MemoryTrackingStateMallocInfo(file, line, size, oldInfoCanIgnore);
+                        _memoryTrackingState.totalBytes += size;
+                        _memoryTrackingState.totalBytes -= oldInfoSize;
+                    }
+                } else {
+                    assert(0, "Invalid free.");
                 }
-            } else {
-                result = jokaSystemMalloc(size, file, line);
+            }} else {
+                result = stdc_realloc(ptr, size, oldSize);
             }
             return result;
         }
@@ -214,7 +219,6 @@ ScopedMemoryContext ScopedMemoryContextDefault() {
         /// Frees a block of memory.
         void jokaSystemFree(void* ptr, Sz oldSize = 0, IStr file = __FILE__, Sz line = __LINE__) {
             if (ptr == null) return;
-
             static if (isTrackingMemory) { debug {
                 if (auto mallocValue = ptr in _memoryTrackingState.table) {
                     auto oldInfoSize = mallocValue.size;
@@ -280,6 +284,8 @@ ScopedMemoryContext ScopedMemoryContextDefault() {
 
     /// Allocates a slice without initializing its elements.
     T[] jokaMakeSliceBlank(T)(Sz length, IStr file = __FILE__, Sz line = __LINE__) {
+        static if (T.sizeof == 0) return [];
+        if (length > Sz.max / T.sizeof) return [];
         auto result = (cast(T*) jokaMalloc(T.sizeof * length, file, line))[0 .. length];
         if (result.ptr) return result;
         return [];
@@ -317,12 +323,16 @@ ScopedMemoryContext ScopedMemoryContextDefault() {
 
     /// Resizes a slice, with the previous pointer getting freed.
     T[] jokaResizeSlice(T)(T* values, Sz length, Sz oldLength = 0, IStr file = __FILE__, Sz line = __LINE__) {
+        static if (T.sizeof == 0) return [];
+        if (length > Sz.max / T.sizeof) return [];
+        if (oldLength > Sz.max / T.sizeof) return [];
         auto result = (cast(T*) jokaRealloc(values, T.sizeof * length, T.sizeof * oldLength, file, line))[0 .. length];
         if (result.ptr) return result;
         return [];
     }
 
     // NOTE: This function can be optimized by using only one `static foreach`.
+    // NOTE: Ignore the theoretical ovelflows of this function.
     /// Allocates a struct's slice fields in a single contiguous block without initializing them.
     /// Free the entire block by freeing the first field's pointer.
     T jokaMakeJointBlank(T)(Sz* outTotalBytes, Sz[] lengths...) if (is(T == struct)) {
@@ -659,7 +669,7 @@ struct List(T) {
         if (newLength > capacity) {
             jokaEnsureCapture(capture);
             auto targetCapacity = findListCapacityFastAndAssumeOneAddedItemInLength(newLength, capacity);
-            auto rawPtr = capture.realloc(0, items.ptr, capacity * T.sizeof, targetCapacity * T.sizeof, file, line);
+            auto rawPtr = capture.realloc(0, items.ptr, capacity * T.sizeof, targetCapacity * T.sizeof, file, line); // NOTE: Ignore the theoretical ovelflows.
             if (rawPtr == null) return true;
             static if (isTrackingMemory) {
                 if (canIgnoreLeak) rawPtr.ignoreLeak(); // TODO: This might be an issue with custom allocators? Think about it later.
@@ -698,7 +708,8 @@ struct List(T) {
 
     @trusted @nogc
     void remove(Sz i) {
-        items[i] = items.ptr[items.length - 1];
+        if (i >= items.length) return;
+        items.ptr[i] = items.ptr[items.length - 1];
         items = items.ptr[0 .. items.length - 1];
     }
 
@@ -915,7 +926,8 @@ struct BufferList(T) {
 
     @trusted
     void remove(Sz i) {
-        items[i] = items.ptr[items.length - 1];
+        if (i >= items.length) return;
+        items.ptr[i] = items.ptr[items.length - 1];
         length -= 1;
     }
 
@@ -934,16 +946,19 @@ struct BufferList(T) {
 
     void reserve(Sz newCapacity, IStr file = __FILE__, Sz line = __LINE__) {}
 
-    void resizeBlank(Sz newLength, IStr file = __FILE__, Sz line = __LINE__) {
-        length = newLength > capacity ? capacity : newLength;
+    bool resizeBlank(Sz newLength, IStr file = __FILE__, Sz line = __LINE__) {
+        if (newLength > capacity) return true;
+        length = newLength;
+        return false;
     }
 
-    void resize(Sz newLength, IStr file = __FILE__, Sz line = __LINE__) {
+    bool resize(Sz newLength, IStr file = __FILE__, Sz line = __LINE__) {
         auto oldLength = length;
-        resizeBlank(newLength);
+        if (resizeBlank(newLength)) return true;
         if (length > oldLength) {
             foreach (i; 0 .. length - oldLength) items[$ - i - 1] = T.init;
         }
+        return false;
     }
 
     @trusted
@@ -1077,7 +1092,8 @@ struct FixedList(T, Sz N) {
 
     @trusted
     void remove(Sz i) {
-        items[i] = items.ptr[items.length - 1];
+        if (i >= items.length) return;
+        items.ptr[i] = items.ptr[items.length - 1];
         length -= 1;
     }
 
@@ -1096,16 +1112,19 @@ struct FixedList(T, Sz N) {
 
     void reserve(Sz newCapacity, IStr file = __FILE__, Sz line = __LINE__) {}
 
-    void resizeBlank(Sz newLength, IStr file = __FILE__, Sz line = __LINE__) {
-        length = newLength > capacity ? capacity : newLength;
+    bool resizeBlank(Sz newLength, IStr file = __FILE__, Sz line = __LINE__) {
+        if (newLength > capacity) return true;
+        length = newLength;
+        return false;
     }
 
-    void resize(Sz newLength, IStr file = __FILE__, Sz line = __LINE__) {
+    bool resize(Sz newLength, IStr file = __FILE__, Sz line = __LINE__) {
         auto oldLength = length;
-        resizeBlank(newLength);
+        if (resizeBlank(newLength)) return true;
         if (length > oldLength) {
             foreach (i; 0 .. length - oldLength) items[$ - i - 1] = T.init;
         }
+        return false;
     }
 
     @trusted
@@ -1440,7 +1459,7 @@ struct GenList(T, D = SparseList!T, G = List!Gen) if (isGenContainerPartsValid!(
     GenIndex append(const(T) arg, IStr file = __FILE__, Sz line = __LINE__) {
         auto result = data.push(arg, file, line);
         if (result) return GenIndex.invalidIndex;
-        generations.resize(data.data.length, file, line);
+        if (generations.resize(data.data.length, file, line)) return GenIndex.invalidIndex;
         return GenIndex(data.hotIndex, generations[data.hotIndex]);
     }
 
@@ -1915,6 +1934,8 @@ struct Arena {
     }
 
     T[] makeSliceBlank(T)(Sz length, IStr file = __FILE__, Sz line = __LINE__) {
+        static if (T.sizeof == 0) return [];
+        if (length > Sz.max / T.sizeof) return [];
         auto result = (cast(T*) malloc(T.alignof, T.sizeof * length))[0 .. length];
         if (result.ptr) return result;
         return [];
@@ -1939,6 +1960,9 @@ struct Arena {
     }
 
     T[] resizeSlice(T)(T* values, Sz oldLength, Sz newLength, IStr file = __FILE__, Sz line = __LINE__) {
+        static if (T.sizeof == 0) return [];
+        if (newLength > Sz.max / T.sizeof) return [];
+        if (oldLength > Sz.max / T.sizeof) return [];
         auto result = (cast(T*) realloc(T.alignof, values, T.sizeof * oldLength, T.sizeof * newLength))[0 .. newLength];
         if (result.ptr) return result;
         return [];
@@ -2073,6 +2097,8 @@ struct GrowingArena {
     }
 
     T[] makeSliceBlank(T)(Sz length, IStr file = __FILE__, Sz line = __LINE__) {
+        static if (T.sizeof == 0) return [];
+        if (length > Sz.max / T.sizeof) return [];
         auto result = (cast(T*) malloc(T.alignof, T.sizeof * length, file, line))[0 .. length];
         if (result.ptr) return result;
         return [];
@@ -2097,6 +2123,9 @@ struct GrowingArena {
     }
 
     T[] resizeSlice(T)(T* values, Sz oldLength, Sz newLength, IStr file = __FILE__, Sz line = __LINE__) {
+        static if (T.sizeof == 0) return [];
+        if (newLength > Sz.max / T.sizeof) return [];
+        if (oldLength > Sz.max / T.sizeof) return [];
         auto result = (cast(T*) realloc(T.alignof, values, T.sizeof * oldLength, T.sizeof * newLength))[0 .. newLength];
         if (result.ptr) return result;
         return [];
