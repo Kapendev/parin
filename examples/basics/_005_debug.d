@@ -4,6 +4,7 @@ import parin;
 
 void ready() {
     lockResolution(320, 180);
+    setIsDebugMode(true);
 }
 
 bool update(float dt) {

@@ -804,7 +804,7 @@ void updateWindow(UpdateFunc updateFunc, CallFunc readyFunc = null, CallFunc fin
             _engineState.viewport.isChanging = false;
         }
 
-        if (!result && _engineState.finishFunc) _engineState.finishFunc();
+        if (result && _engineState.finishFunc) _engineState.finishFunc();
         return result;
     }
 
@@ -2329,6 +2329,7 @@ Vec2 drawText(FontId font, IStr text, Vec2 position, DrawOptions options = DrawO
         }
 
         if (extra.isRightToLeft) {
+            textOffsetX += lineWidth;
             Sz j = line.length;
             while (j > 0) {
                 if (visibleCodepointCount >= maxVisibleCodepointCount) break;

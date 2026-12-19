@@ -3,4 +3,7 @@
 ## I am too lazy to remember these commands.
 
 set -xe
-ls examples/$1/*.d | xargs -I {} closed run {}
+for f in examples/$1/*.d; do
+    dmd -i -of=.temp -I=source -J=source/parin -L=-lraylib -L=-Lpackages/setup/source/vendor/linux_x86_64 "$f"
+    ./.temp
+done
