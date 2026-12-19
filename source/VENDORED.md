@@ -5,7 +5,7 @@ Commit hashes and other details in this file are updated with every new release.
 
 ## Libraries
 
-- `./parin/joka` - commit `d11a22f` (https://github.com/Kapendev/joka)
+- `./parin/joka` - commit `bc6c434` (https://github.com/Kapendev/joka)
 
 ## Assets
 
