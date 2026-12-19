@@ -5,6 +5,8 @@
 // Project: https://github.com/Kapendev/parin
 // ---
 
+// TODO: Move it to parin.joka.game one day and just add the drawing functions to parin.engine.
+
 /// The `juice` module provides game feel helpers.
 /// It includes particles, hitstop, floating text, knockback, ...
 ///

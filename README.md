@@ -43,7 +43,7 @@ Major features:
 - [Atlas-based animation library](examples/basics/_012_sprite.d)
 - [Efficient tile map structures](examples/basics/_011_map.d)
 - [Simple UI library (WIP)](examples/basics/_023_ui.d)
-- Bindings for [Steamworks](source/parin/bindings/steam.d), [ENet](source/parin/bindings/enet.d) & [microui](source/parin/addons/microui.d)
+- [Steamworks](source/parin/bindings/steam.d), [ENet](source/parin/bindings/enet.d), [microui](source/parin/addons/microui.d), ...
 
 ## Quick Start
 
