@@ -28,8 +28,6 @@ enum defaultBackendMaxSurfaceSide = 1024;
 
 struct BackendState {}
 
-@trusted:
-
 /// Updates the window every frame with the given function.
 /// Returns when the given function returns true.
 void updateWindow(alias updateWindowLoop)() {
@@ -42,7 +40,8 @@ void updateWindow(alias updateWindowLoop)() {
     }
 }
 
-@trusted nothrow:
+// @--
+@trusted nothrow @nogc:
 
 void openWindow(int width, int height, IStr title, bool vsync, int fpsMax, int windowMinWidth, int windowMinHeight) {
     _backendState = cast(BackendState*) jokaMalloc(BackendState.sizeof);
@@ -89,8 +88,6 @@ Maybe!ResourceId loadViewport(int width, int height, Rgba color, Blend blend) {
 Maybe!ResourceId loadSound(IStr path, float volume, float pitch, bool canRepeat, float pitchVariance = 1.0f) {
     return Maybe!ResourceId();
 }
-
-@trusted nothrow @nogc:
 
 bool isBackendNull() {
     return _backendState != null;

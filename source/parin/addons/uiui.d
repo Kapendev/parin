@@ -21,6 +21,9 @@ import parin.engine;
 UiState* _uiState;
 UiState* _uiPreviousState;
 
+// @--
+@safe nothrow @nogc:
+
 enum defaultUiDisabledColor = 0x202020.toRgb();
 enum defaultUiIdleColor = 0x414141.toRgb();
 enum defaultUiHotColor = 0x818181.toRgb();
@@ -39,9 +42,6 @@ enum UiDragLimit: ubyte {
     customAndX,   /// Limited to custom limits and on the X-axis.
     customAndY,   /// Limited to custom limits and on the Y-axis.
 }
-
-// @--
-@safe nothrow:
 
 // TODO: Have to think what to do with it when I rewrite things. Pointer or global thing like microui.
 //   Probably microui thing because I want to keep the options structs values.
@@ -63,6 +63,7 @@ struct UiOptions {
     Vec2 dragLimitY = Vec2(-100000.0f, 100000.0f);
     bool isDisabled = false;
 
+    // @--
     @safe nothrow @nogc:
 
     this(ubyte fontScale) {
@@ -117,8 +118,6 @@ void prepareUi() {
     _uiState.clickedItemId = 0;
     _uiState.previousMaxHotItemId = _uiState.previousMaxHotItemIdBuffer;
 }
-
-@safe nothrow @nogc:
 
 bool isSpaceInTextField(char c) {
     return c == ' ' || c == '_' || c == '.';

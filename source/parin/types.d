@@ -198,6 +198,7 @@ struct InputBinding {
     Gamepad button;   /// The gamepad button.
     Keyboard[4] keys; /// The keyboard keys.
 
+    // @--
     @safe nothrow @nogc:
 
     /// Sets the gamepad button and keys to the given values.
@@ -218,6 +219,7 @@ struct Surface {
 
     alias this = pixels;
 
+    // @--
     @safe nothrow @nogc:
 
     /// Creates a new surface with the specified pixels, width, and height.
@@ -246,6 +248,7 @@ struct Surface {
         this = Surface();
     }
 
+    // @--
     pragma(inline, true):
 
     /// Returns the size of the surface as a vector.
@@ -282,6 +285,7 @@ struct DrawOptions {
     Flip flip      = Flip.none;    /// A value representing flipping orientations.
     ubyte layer    = 0;            /// A value that can be used by depth sorting functions.
 
+    // @--
     @safe nothrow @nogc:
 
     /// Sets the rotation to the given value.
@@ -327,6 +331,7 @@ struct TextOptions {
     Alignment alignment    = Alignment.left; /// A value represeting alignment orientations.
     bool isRightToLeft     = false;          /// Indicates whether the content of the text flows in a right-to-left direction.
 
+    // @--
     @safe nothrow @nogc:
 
     /// Sets the visibility ratio to the given value.
@@ -355,6 +360,7 @@ struct Camera {
     float shakeTime = 0.0f;     /// The time left for the current shake, in seconds.
     float shakeDuration = 0.0f; /// The total time of the current shake, in seconds.
 
+    // @--
     @safe nothrow @nogc:
 
     /// Creates a camera with a position.
@@ -531,9 +537,8 @@ struct Task {
     UpdateFunc func;       /// The callback function of the task.
     byte count;            /// Number of times the task will run, with -1 indicating it runs forever.
 
-    @trusted:
-
     /// Updates the task, similar to the main update function.
+    @trusted
     bool update(float dt) {
         if (count == 0) return true;
         time += dt;

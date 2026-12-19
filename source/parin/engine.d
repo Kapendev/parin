@@ -197,6 +197,7 @@ struct EngineState {
 struct TextureId {
     ResourceId data;
 
+    // @--
     @safe nothrow @nogc:
 
     /// Checks whether the resource is valid (loaded).
@@ -255,6 +256,7 @@ struct TextureId {
 struct FontId {
     ResourceId data;
 
+    // @--
     @safe nothrow @nogc:
 
     /// Checks whether the resource is valid (loaded).
@@ -329,6 +331,7 @@ struct FontId {
 struct SoundId {
     ResourceId data;
 
+    // @--
     @safe nothrow @nogc:
 
     /// Checks whether the resource is valid (loaded). Null is invalid.
@@ -437,6 +440,7 @@ struct SoundId {
 struct ViewportId {
     ResourceId data;
 
+    // @--
     @safe nothrow @nogc:
 
     /// Checks whether the resource is valid (loaded). Null is invalid.
@@ -531,7 +535,8 @@ struct ViewportId {
 struct Clip {
     Rect _clipArea;
 
-    pragma(inline, true) @safe nothrow @nogc:
+    // @--
+    @safe nothrow @nogc pragma(inline, true):
     @disable this();
 
     this(Rect area) {
@@ -572,6 +577,7 @@ struct Clip {
 struct _Attached(T) {
     T* _attachedObject;
 
+    // @--
     @trusted nothrow @nogc:
 
     @disable this();
@@ -597,7 +603,8 @@ struct DepthSortData {
     BufferList!DepthSortCommand commandBuffer;
     BufferList!DepthSortPair pairBuffer;
 
-    @safe nothrow:
+    // @--
+    @safe nothrow @nogc:
 
     this(Sz length) {
         this = jokaMakeJoint!DepthSortData(length, length);
@@ -629,7 +636,8 @@ struct DepthSortPair {
 struct DepthSort {
     DepthSortMode _depthSortMode;
 
-    pragma(inline, true) @safe nothrow @nogc:
+    // @--
+    @safe nothrow @nogc pragma(inline, true):
     @disable this();
 
     this(DepthSortMode mode) {
@@ -666,7 +674,7 @@ struct DepthSort {
 
 /// Opens the window with the given information.
 /// Avoid calling this function manually.
-@trusted
+@trusted nothrow @nogc
 void openWindow(int width, int height, const(IStr)[] args, IStr title = defaultEngineTitle, bool vsyncOff = false) {
     _engineState = cast(EngineState*) jokaMalloc(EngineState.sizeof);
     if (_engineState == null) return;
@@ -716,7 +724,6 @@ void openWindow(int width, int height, const(IStr)[] args, IStr title = defaultE
 
 /// Opens the window with the given information using C strings.
 /// Avoid calling this function manually.
-@trusted
 void openWindowC(int width, int height, int argc, IStrz* argv, IStrz title = defaultEngineTitle, bool vsyncOff = false) {
     IStr[128] argsBuffer = void;
     auto args = argsBuffer[0 .. min(argsBuffer.length, argc)];
@@ -727,7 +734,6 @@ void openWindowC(int width, int height, int argc, IStrz* argv, IStrz title = def
 /// Starts the main window loop. Accepts an update function and optional debug callbacks.
 /// Returns when the update function returns true.
 /// Avoid calling this function manually.
-@trusted
 void updateWindow(UpdateFunc updateFunc, CallFunc readyFunc = null, CallFunc finishFunc = null) {
     static bool updateWindowLoop() {
         // Update buffers and resources.
@@ -839,7 +845,7 @@ Vec2 drawText(A...)(InterpolationHeader header, A args, InterpolationFooter foot
 }
 
 // @--
-@safe nothrow:
+@safe nothrow @nogc:
 
 /// Allocates raw memory from the frame arena.
 void* frameMalloc(Sz alignment, Sz size, IStr file = __FILE__, Sz line = __LINE__) {
@@ -1116,9 +1122,6 @@ void setAssetsPath(IStr path) {
     _engineState.assetsPath.clear();
     _engineState.assetsPath.append(path);
 }
-
-// @--
-@safe nothrow @nogc:
 
 void _updateViewportInfoBuffer() {
     _engineState.viewportInfoBuffer.update(windowSize, resolution, isResolutionLocked, isPixelPerfect);
@@ -2305,7 +2308,7 @@ Vec2 drawText(FontId font, IStr text, Vec2 position, DrawOptions options = DrawO
     auto lineStart = cast(Sz) 0;
     auto textOffsetY = 0.0f;
 
-    void drawLine(IStr line) {
+    nothrow @nogc void drawLine(IStr line) {
         auto lineWidth = 0;
         auto lineColor = textColor;
         auto lineShake = shake;

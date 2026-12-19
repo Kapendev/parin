@@ -68,6 +68,7 @@ struct JuiceParticle {
     TextureId texture;                                    /// An optional texture drawn instead of the shape.
     Rect textureArea;                                     /// The source area of `texture`. Empty means the whole texture.
 
+    // @--
     @safe nothrow @nogc:
 
     /// Updates the particle.
@@ -86,6 +87,7 @@ struct JuiceParticles {
     Sz _count;
     Sz _cursor;
 
+    // @--
     @safe nothrow @nogc:
 
     /// Returns the number of active particles.
@@ -364,6 +366,7 @@ struct JuiceFloatingText {
     char[defaultJuiceFloatingTextBufferSize] _textBuffer;
     ubyte _textLength;
 
+    // @--
     @safe nothrow @nogc:
 
     /// Returns the text.
@@ -393,6 +396,7 @@ struct JuiceFloatingTexts {
     Sz _count;
     Sz _cursor;
 
+    // @--
     @safe nothrow @nogc:
 
     /// Returns the number of active floating texts.
@@ -460,6 +464,7 @@ struct JuiceHitstop {
     float lifetime = 0.0f; /// The total freeze time, in seconds.
     Rgba color = white;    /// The color drawn over the screen while frozen.
 
+    // @--
     @safe nothrow @nogc:
 
     /// Starts a freeze. A shorter freeze does not replace a longer one.
@@ -496,6 +501,7 @@ struct JuiceFlash {
     float life = 0.0f;     /// The remaining flash time, in seconds.
     float lifetime = 0.0f; /// The total flash time, in seconds.
 
+    // @--
     @safe nothrow @nogc:
 
     /// Starts a flash. A shorter flash does not replace a longer one.
@@ -531,6 +537,7 @@ struct JuiceSquash {
     float lifetime = 0.0f;   /// The total time, in seconds.
     float strength = 0.0f;   /// The maximum amount of squash.
 
+    // @--
     @safe nothrow @nogc:
 
     /// Starts a squash. Negative strength creates a stretch first.
@@ -575,6 +582,7 @@ struct JuiceCameraKick {
     float lifetime = 0.0f; /// The total time, in seconds.
     Vec2 appliedOffset;    /// The offset that was applied to the camera last time.
 
+    // @--
     @safe nothrow @nogc:
 
     /// Starts a kick.
@@ -628,6 +636,7 @@ struct Juice {
     JuiceSquash squash;               /// The squash and stretch state.
     JuiceCameraKick cameraKick;       /// The camera kick state.
 
+    // @--
     @safe nothrow @nogc:
 
     /// Updates every effect and returns the gameplay delta time. Zero while hitstop is active.

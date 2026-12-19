@@ -218,7 +218,7 @@ void echo(IStr[] text...) {
 }
 
 /// Reads an file in one go and store the data inside a buffer.
-@trusted
+@trusted nothrow @nogc
 Fault readFileIntoBuffer(L = LStr)(IStr path, ref L listBuffer, bool binaryMode) {
     version (ReadWriteFileIsEmpty) {
         return Fault.some;
@@ -275,17 +275,19 @@ Fault readFileIntoBuffer(L = LStr)(IStr path, ref L listBuffer, bool binaryMode)
 }
 
 /// Reads an file in one go and store the data inside a buffer.
+@safe nothrow @nogc
 Fault readTextIntoBuffer(L = LStr)(IStr path, ref L listBuffer) {
     return readFileIntoBuffer(path, listBuffer, false);
 }
 
 /// Reads an file in one go and store the data inside a buffer.
+@safe nothrow @nogc
 Fault readBytesIntoBuffer(L = LStr)(IStr path, ref L listBuffer) {
     return readFileIntoBuffer(path, listBuffer, true);
 }
 
 /// Reads an file in one go and store the data inside a new list. The list must be freed.
-@safe nothrow
+@safe nothrow @nogc
 Maybe!LStr readFile(IStr path, bool binaryMode) {
     LStr value;
     auto fault = readFileIntoBuffer(path, value, binaryMode);
@@ -295,13 +297,13 @@ Maybe!LStr readFile(IStr path, bool binaryMode) {
 }
 
 /// Reads an file in one go and store the data inside a new list. The list must be freed.
-@safe nothrow
+@safe nothrow @nogc
 Maybe!LStr readText(IStr path) {
     return readFile(path, false);
 }
 
 /// Reads an file in one go and store the data inside a new list. The list must be freed.
-@safe nothrow
+@safe nothrow @nogc
 Maybe!LStr readBytes(IStr path) {
     return readFile(path, true);
 }

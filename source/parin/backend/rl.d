@@ -109,8 +109,6 @@ struct BackendState {
     bool vsync;
 }
 
-@trusted:
-
 /// Updates the window every frame with the given function.
 /// Returns when the given function returns true.
 void updateWindow(alias updateWindowLoop)() {
@@ -125,7 +123,8 @@ void updateWindow(alias updateWindowLoop)() {
     }
 }
 
-@trusted nothrow:
+// @--
+@trusted nothrow @nogc:
 
 void openWindow(int width, int height, IStr title, bool vsync, int fpsMax, int windowMinWidth, int windowMinHeight) {
     enum targetHtmlElementId = "canvas";
@@ -339,8 +338,6 @@ Maybe!ResourceId loadSound(IStr path, float volume, float pitch, bool canRepeat,
         }
     }
 }
-
-@trusted nothrow @nogc:
 
 bool isBackendNull() {
     return _backendState != null;
