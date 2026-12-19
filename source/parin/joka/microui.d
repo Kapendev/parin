@@ -333,7 +333,7 @@ struct muMember {
     float step; /// Step size for slider controls. If `float.nan`, a default step is used.
 
     // @--
-    @safe nothrow @nogc pure:
+    @safe nothrow @nogc:
 
     /// Constructs a member with a slider range and optional step size.
     this(float low, float high, float step = float.nan) {

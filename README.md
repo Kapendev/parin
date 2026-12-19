@@ -48,7 +48,7 @@ Major features:
 ## Quick Start
 
 This section shows how to install Parin using [DUB](https://dub.pm/).
-Create a new folder and run the following commands inside it to create a window:
+Create a new folder and run the following commands inside it to open a window:
 
 ```sh
 dub init -t parin
@@ -67,7 +67,7 @@ dub init -t parin -- entity # Union-based entity template
 The [scripts](scripts/) folder contains several scripts for using Parin without DUB.
 Create a new folder and run the following to set up a new project.
 
-Prepare the folder (`prepare` copies the template and vendor files):
+Prepare the folder:
 
 ```sh
 git clone --depth 1 https://github.com/Kapendev/parin parin_package
@@ -75,7 +75,7 @@ git clone --depth 1 https://github.com/Kapendev/parin parin_package
 # Or: .\parin_package\scripts\prepare.bat
 ```
 
-Run the project (`run` builds and runs it; extra args select compiler/platform, e.g. `ldc2 macos` or `opend`):
+Run the project:
 
 ```sh
 ./parin_package/scripts/run

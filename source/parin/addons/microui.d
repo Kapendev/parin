@@ -137,9 +137,7 @@ void bringUiContainerToFront(UiContainer* cnt) {
     uiContext.bringToFront(cnt);
 }
 
-/*============================================================================
-** pool
-**============================================================================*/
+// --- Pool
 
 int readyUiPool(UiPoolItem* items, Sz len, UiId id) {
     return uiContext.poolInit(items, len, id);
@@ -153,9 +151,7 @@ void updateUiPool(UiPoolItem* items, Sz idx) {
     uiContext.poolUpdate(items, idx);
 }
 
-/*============================================================================
-** input handlers
-**============================================================================*/
+// --- Input Handlers
 
 void uiInputMouseMove(int x, int y) {
     uiContext.inputMouseMove(x, y);
@@ -185,9 +181,7 @@ void uiInputText(IStr text) {
     uiContext.inputText(text);
 }
 
-/*============================================================================
-** commandlist
-**============================================================================*/
+// --- Command List
 
 UiCommandData* pushUiCommand(UiCommand type, Sz size) {
     return uiContext.pushCommand(type, size);
@@ -217,9 +211,7 @@ void drawUiIcon(UiIcon id, IRect rect, Rgba color) {
     uiContext.drawIcon(id, rect, color);
 }
 
-/*============================================================================
-** layout
-**============================================================================*/
+// --- Layout
 
 void beginColumn() {
     uiContext.beginColumn();
@@ -249,9 +241,7 @@ IRect nextLayout() {
     return uiContext.nextLayout();
 }
 
-/*============================================================================
-** controls
-**============================================================================*/
+// --- Controls
 
 void drawControlFrame(UiId id, IRect rect, UiColor colorId, UiOptFlags opt, UiAtlas atlasId = UiAtlas.none) {
     uiContext.drawControlFrame(id, rect, colorId, opt, atlasId);

@@ -1269,7 +1269,7 @@ template isInterExpType(TT) { enum isInterExpType = is(TT == InterpolatedExpress
 
 /// Converts the given value to a temporary string representation.
 /// Assume that the returned string will be invalid after the next call to this function.
-@trusted nothrow @nogc pure
+@trusted nothrow @nogc
 IStr toStr(IStr value) {
     return value;
 }

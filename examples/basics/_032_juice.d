@@ -1,5 +1,4 @@
-/// This example shows how to use the functions inside the `parin.juice` module.
-/// The module is imported automatically when using `import parin`.
+/// This example shows how to use the built-in effects provibed by Parin.
 
 import parin;
 
