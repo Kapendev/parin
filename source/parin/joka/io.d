@@ -25,11 +25,16 @@ version (Emscripten) {
     import stdc = parin.joka.stdc;
 }
 
+enum stdin  = StdStream.input;  /// Standard input.
+enum stdout = StdStream.output; /// Standard output.
+enum stderr = StdStream.error;  /// Standard error.
+
 // NOTE: Looks like a bad idea, but anyway. Will change it maybe one day when I go do IO stuff and not game stuff.
+/// Standard OS streams.
 enum StdStream : ubyte {
-    input,
-    output,
-    error,
+    input,  /// Standard input.
+    output, /// Standard output.
+    error,  /// Standard error.
 }
 
 /// Basic print function that returns the bytes written.
@@ -100,19 +105,15 @@ void printf(StdStream stream = StdStream.output, A...)(InterpolationHeader heade
 /// For details on formatting, see the `fmtIntoBuffer` function.
 @trusted
 void printfln(StdStream stream = StdStream.output, A...)(IStr fmtStr, A args) {
-    version (JokaPrintfOnly) {
-        static assert(0, "Some `print`, `println`, and `printfln` style functions are disabled under `JokaPrintfOnly`. Use `printf` style functions.");
-    }
-
     auto text = fmtStr.fmt(args);
     auto textData = cast(Str) text.ptr[0 .. defaultAsciiFmtBufferSize];
-    if (text.length >= textData.length - eolStr.length) return;
-    static if (eolStr.length == 1) {
-        textData[text.length] = eolStr[0];
+    if (text.length >= textData.length - eol.length) return;
+    static if (eol.length == 1) {
+        textData[text.length] = eol[0];
         basicPrint(textData[0 .. text.length + 1], stream);
     } else {
-        textData[text.length] = eolStr[0];
-        textData[text.length + 1] = eolStr[1];
+        textData[text.length] = eol[0];
+        textData[text.length + 1] = eol[1];
         basicPrint(textData[0 .. text.length + 2], stream);
     }
 }
@@ -142,10 +143,6 @@ void printfln(StdStream stream = StdStream.output, A...)(InterpolationHeader hea
 
 /// Prints text to stdout.
 void print(StdStream stream = StdStream.output, A...)(A args) {
-    version (JokaPrintfOnly) {
-        static assert(0, "Some `print`, `println`, and `printfln` style functions are disabled under `JokaPrintfOnly`. Use `printf` style functions.");
-    }
-
     static if (is(A[0] == Sep)) {
         static foreach (i, arg; args[1 .. $]) {
             if (i) printf!stream("{}", args[0].value);
@@ -160,61 +157,8 @@ void print(StdStream stream = StdStream.output, A...)(A args) {
 
 /// Prints text with a new line at the end to stdout.
 void println(StdStream stream = StdStream.output, A...)(A args) {
-    version (JokaPrintfOnly) {
-        static assert(0, "Some `print`, `println`, and `printfln` style functions are disabled under `JokaPrintfOnly`. Use `printf` style functions.");
-    }
-
     print!stream(args);
-    print!stream(eolStr);
-}
-
-/// Prints formatted text to stderr.
-/// For details on formatting, see the `fmtIntoBuffer` function.
-void eprintf(A...)(IStr fmtStr, A args) {
-    printf!(StdStream.error)(fmtStr, args);
-}
-
-/// Prints formatted text to stderr.
-/// For details on formatting, see the `fmtIntoBuffer` function.
-void eprintf(A...)(InterpolationHeader header, A args, InterpolationFooter footer) {
-    printf!(StdStream.error)(header, args, footer);
-}
-
-/// Prints formatted text with a new line at the end to stderr.
-/// For details on formatting, see the `fmtIntoBuffer` function.
-void eprintfln(A...)(IStr fmtStr, A args) {
-    printfln!(StdStream.error)(fmtStr, args);
-}
-
-/// Prints formatted text with a new line at the end to stderr.
-/// For details on formatting, see the `fmtIntoBuffer` function.
-void eprintfln(A...)(InterpolationHeader header, A args, InterpolationFooter footer) {
-    printfln!(StdStream.error)(header, args, footer);
-}
-
-/// Prints text to stderr.
-void eprint(A...)(A args) {
-    print!(StdStream.error)(args);
-}
-
-/// Prints text with a new line at the end to stderr.
-void eprintln(A...)(A args) {
-    println!(StdStream.error)(args);
-}
-
-/// Basic print function that can be used with types that have an `EchonFunc` field.
-/// Works like the `echo -n` command in POS*X compliant shells.
-@safe nothrow @nogc
-void echon(IStr[] text...) {
-    foreach (part; text) basicPrint(part);
-}
-
-/// Basic print function that can be used with types that have an `EchonFunc` field.
-/// Works like the `echo` command in POS*X compliant shells.
-@safe nothrow @nogc
-void echo(IStr[] text...) {
-    echon(text);
-    echon(eolStr);
+    print!stream(eol);
 }
 
 /// Reads an file in one go and store the data inside a buffer.

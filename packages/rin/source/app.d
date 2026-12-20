@@ -86,6 +86,21 @@ Fault updateStory() {
     return fault;
 }
 
+/// Basic print function that can be used with types that have an `EchonFunc` field.
+/// Works like the `echo -n` command in POS*X compliant shells.
+@safe nothrow @nogc
+void echon(IStr[] text...) {
+    foreach (part; text) basicPrint(part);
+}
+
+/// Basic print function that can be used with types that have an `EchonFunc` field.
+/// Works like the `echo` command in POS*X compliant shells.
+@safe nothrow @nogc
+void echo(IStr[] text...) {
+    echon(text);
+    echon(eol);
+}
+
 int rinMain(string[] args) {
     if (args.length == 1) {
         println(helpMsg);

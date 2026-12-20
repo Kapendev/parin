@@ -1194,6 +1194,9 @@ version (Windows) {
     enum eolOtherStr     = "\r\n"; /// The complementary OS End-of-Line string.
 }
 
+/// Same as `eolStr`, but uses a more common name so people have an easier time finding it.
+enum eol = eolStr;
+
 /// Path separator style.
 enum PathSepStyle {
     native,  /// The platform's default separator.

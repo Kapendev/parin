@@ -1718,7 +1718,7 @@ Fault lastLoadOrSaveFault() {
 bool didLoadOrSaveSucceed(Fault fault, IStr message) {
     if (fault == Fault.none) return true;
     _engineState.lastLoadOrSaveFault = fault;
-    if (isLoggingLoadOrSaveFaults) eprintf("{}{}", message, eolStr);
+    if (isLoggingLoadOrSaveFaults) printf!stderr("{}{}", message, eol);
     return false;
 }
 
@@ -2488,7 +2488,7 @@ void drawDebugEngineInfo(Vec2 canvasPoint, ref Camera camera, DrawOptions option
             cast(int) b.y,
             cast(int) s.x,
             cast(int) s.y,
-            eolStr,
+            eol,
         );
     }
 }

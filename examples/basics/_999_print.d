@@ -18,18 +18,7 @@ bool update(float dt) {
     println();
 
     i++;
-    eprintf(i"Time $(i): $(elapsedTime)\n");
-    eprint(i"Time $(i): $(elapsedTime)\n");
-    eprintfln(i"Time $(i): $(elapsedTime)");
-    eprintln(i"Time $(i): $(elapsedTime)");
-    eprintln();
-
-    i++;
     sprintf(buffer, i"Time $(i): $(elapsedTime)\n");
-    sprint(buffer, i"Time $(i): $(elapsedTime)\n");
-    sprintfln(buffer, i"Time $(i): $(elapsedTime)");
-    sprintln(buffer, i"Time $(i): $(elapsedTime)");
-    sprintln(buffer);
     println(buffer);
 
     i++;

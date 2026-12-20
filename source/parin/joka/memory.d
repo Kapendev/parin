@@ -589,45 +589,6 @@ IStr sprintf(S = LStr, A...)(ref S buffer, InterpolationHeader header, A args, I
     mixin("return sprintf(buffer, fmtStr,", fmtArgs, ");");
 }
 
-/// Prints formatted text with a new line at the end to the given buffer.
-/// For details on formatting, see the `fmtIntoBuffer` function.
-IStr sprintfln(S = LStr, A...)(ref S buffer, InterpolationHeader header, A args, InterpolationFooter footer) {
-    // NOTE: Both `fmtStr` and `fmtArgs` can be copy-pasted when working with IES. Main copy is in the `fmt` function.
-    enum fmtStr = () {
-        Str result;
-        static foreach (i, T; A) {
-            static if (isInterLitType!T) { result ~= args[i].toString(); }
-            else static if (isInterExpType!T) { result ~= defaultAsciiFmtArgStr; }
-        }
-        return result;
-    }();
-    enum fmtArgs = () {
-        Str result;
-        static foreach (i, T; A) {
-            static if (isInterLitType!T || isInterExpType!T) {}
-            else { result ~= "args[" ~ i.stringof ~ "],"; }
-        }
-        return result;
-    }();
-    mixin("return sprintfln(buffer, fmtStr,", fmtArgs, ");");
-}
-
-/// Prints text to the given buffer.
-void sprint(S = LStr, A...)(ref S buffer, A args) {
-    version (JokaPrintfOnly) {
-        static assert(0, "Some `print`, `println`, and `printfln` style functions are disabled under `JokaPrintfOnly`. Use `printf` style functions.");
-    }
-
-    static if (is(A[0] == Sep)) {
-        foreach (i, arg; args[1 .. $]) {
-            if (i) sprintf(buffer, "{}", args[0].value);
-            sprintf(buffer, "{}", arg);
-        }
-    } else {
-        foreach (arg; args) sprintf(buffer, "{}", arg);
-    }
-}
-
 // @--
 @safe nothrow @nogc:
 
@@ -2332,41 +2293,6 @@ IStr sprintf(S = LStr, A...)(ref S buffer, IStr fmtStr, A args) {
     } else {
         return fmtIntoBuffer(buffer, fmtStr, args);
     }
-}
-
-/// Prints formatted text with a new line at the end to the given buffer.
-/// For details on formatting, see the `fmtIntoBuffer` function.
-IStr sprintfln(S = LStr, A...)(ref S buffer, IStr fmtStr, A args) {
-    version (JokaPrintfOnly) {
-        static assert(0, "Some `print`, `println`, and `printfln` style functions are disabled under `JokaPrintfOnly`. Use `printf` style functions.");
-    }
-
-    auto text = sprintf(buffer, fmtStr, args);
-    if (text.length == 0) return buffer[0 .. 0];
-    static if (isStrContainerType!S) {
-        static if (isLStrType!S) {
-            buffer.append('\n');
-            return buffer[];
-        } else {
-            if (text.length == buffer.capacity) return buffer[0 .. 0];
-            buffer.append('\n');
-            return buffer[];
-        }
-    } else {
-        if (text.length == buffer.length) return buffer[0 .. 0];
-        buffer[text.length] = '\n';
-        return buffer[0 .. text.length + 1];
-    }
-}
-
-/// Prints text with a new line at the end to the given buffer.
-void sprintln(S = LStr, A...)(ref S buffer, A args) {
-    version (JokaPrintfOnly) {
-        static assert(0, "Some `print`, `println`, and `printfln` style functions are disabled under `JokaPrintfOnly`. Use `printf` style functions.");
-    }
-
-    sprint(buffer, args);
-    sprint(buffer, "\n");
 }
 
 /// Frees only the items within the container without freeing the container itself.
