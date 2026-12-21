@@ -1473,30 +1473,11 @@ IStr fmt(A...)(InterpolationHeader header, A args, InterpolationFooter footer) {
 IStr fmtSignedGroup(IStr[] fmtStrs, long[] args...) {
     if (fmtStrs.length != args.length) assert(0, "Argument count and format count should be the same.");
     switch (fmtStrs.length) {
-        case 1:
-            return concat(
-                fmtStrs[0].fmt(args[0]),
-            );
-        case 2:
-            return concat(
-                fmtStrs[0].fmt(args[0]),
-                fmtStrs[1].fmt(args[1]),
-            );
-        case 3:
-            return concat(
-                fmtStrs[0].fmt(args[0]),
-                fmtStrs[1].fmt(args[1]),
-                fmtStrs[2].fmt(args[2]),
-            );
-        case 4:
-            return concat(
-                fmtStrs[0].fmt(args[0]),
-                fmtStrs[1].fmt(args[1]),
-                fmtStrs[2].fmt(args[2]),
-                fmtStrs[3].fmt(args[3]),
-            );
-        default:
-            assert(0, "Argument count should be between 1 and 4.");
+        case 1: return concat(fmtStrs[0].fmt(args[0]));
+        case 2: return concat(fmtStrs[0].fmt(args[0]), fmtStrs[1].fmt(args[1]));
+        case 3: return concat(fmtStrs[0].fmt(args[0]), fmtStrs[1].fmt(args[1]), fmtStrs[2].fmt(args[2]));
+        case 4: return concat(fmtStrs[0].fmt(args[0]), fmtStrs[1].fmt(args[1]), fmtStrs[2].fmt(args[2]), fmtStrs[3].fmt(args[3]));
+        default: assert(0, "Argument count should be between 1 and 4.");
     }
 }
 
@@ -1506,30 +1487,11 @@ IStr fmtSignedGroup(IStr[] fmtStrs, long[] args...) {
 IStr fmtFloatingGroup(IStr[] fmtStrs, double[] args...) {
     if (fmtStrs.length != args.length) assert(0, "Argument count and format count should be the same.");
     switch (fmtStrs.length) {
-        case 1:
-            return concat(
-                fmtStrs[0].fmt(args[0]),
-            );
-        case 2:
-            return concat(
-                fmtStrs[0].fmt(args[0]),
-                fmtStrs[1].fmt(args[1]),
-            );
-        case 3:
-            return concat(
-                fmtStrs[0].fmt(args[0]),
-                fmtStrs[1].fmt(args[1]),
-                fmtStrs[2].fmt(args[2]),
-            );
-        case 4:
-            return concat(
-                fmtStrs[0].fmt(args[0]),
-                fmtStrs[1].fmt(args[1]),
-                fmtStrs[2].fmt(args[2]),
-                fmtStrs[3].fmt(args[3]),
-            );
-        default:
-            assert(0, "Argument count should be between 1 and 4.");
+        case 1: return concat(fmtStrs[0].fmt(args[0]));
+        case 2: return concat(fmtStrs[0].fmt(args[0]), fmtStrs[1].fmt(args[1]));
+        case 3: return concat(fmtStrs[0].fmt(args[0]), fmtStrs[1].fmt(args[1]), fmtStrs[2].fmt(args[2]));
+        case 4: return concat(fmtStrs[0].fmt(args[0]), fmtStrs[1].fmt(args[1]), fmtStrs[2].fmt(args[2]), fmtStrs[3].fmt(args[3]));
+        default: assert(0, "Argument count should be between 1 and 4.");
     }
 }
 

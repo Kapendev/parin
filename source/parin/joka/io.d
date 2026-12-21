@@ -101,46 +101,6 @@ void printf(StdStream stream = StdStream.output, A...)(InterpolationHeader heade
     mixin("printf(fmtStr,", fmtArgs, ");");
 }
 
-/// Prints formatted text with a new line at the end to stdout.
-/// For details on formatting, see the `fmtIntoBuffer` function.
-@trusted
-void printfln(StdStream stream = StdStream.output, A...)(IStr fmtStr, A args) {
-    auto text = fmtStr.fmt(args);
-    auto textData = cast(Str) text.ptr[0 .. defaultAsciiFmtBufferSize];
-    if (text.length >= textData.length - eol.length) return;
-    static if (eol.length == 1) {
-        textData[text.length] = eol[0];
-        basicPrint(textData[0 .. text.length + 1], stream);
-    } else {
-        textData[text.length] = eol[0];
-        textData[text.length + 1] = eol[1];
-        basicPrint(textData[0 .. text.length + 2], stream);
-    }
-}
-
-/// Prints formatted text with a new line at the end to stdout.
-/// For details on formatting, see the `fmtIntoBuffer` function.
-void printfln(StdStream stream = StdStream.output, A...)(InterpolationHeader header, A args, InterpolationFooter footer) {
-    // NOTE: Both `fmtStr` and `fmtArgs` can be copy-pasted when working with IES. Main copy is in the `fmt` function.
-    enum fmtStr = () {
-        Str result;
-        static foreach (i, T; A) {
-            static if (isInterLitType!T) { result ~= args[i].toString(); }
-            else static if (isInterExpType!T) { result ~= defaultAsciiFmtArgStr; }
-        }
-        return result;
-    }();
-    enum fmtArgs = () {
-        Str result;
-        static foreach (i, T; A) {
-            static if (isInterLitType!T || isInterExpType!T) {}
-            else { result ~= "args[" ~ i.stringof ~ "],"; }
-        }
-        return result;
-    }();
-    mixin("printfln(fmtStr,", fmtArgs, ");");
-}
-
 /// Prints text to stdout.
 void print(StdStream stream = StdStream.output, A...)(A args) {
     static if (is(A[0] == Sep)) {

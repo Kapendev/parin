@@ -13,7 +13,6 @@ bool update(float dt) {
     i++;
     printf(i"Time $(i): $(elapsedTime)\n");
     print(i"Time $(i): $(elapsedTime)\n");
-    printfln(i"Time $(i): $(elapsedTime)");
     println(i"Time $(i): $(elapsedTime)");
     println();
 

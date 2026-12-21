@@ -1,6 +1,6 @@
 /// A Parin script interpreter.
 
-import std.stdio;
+import stdio = std.stdio;
 import parin.joka;
 import parin.joka.game;
 
@@ -44,7 +44,7 @@ IStr updateErrorMsg(Fault fault) {
 }
 
 void printScriptError(Sz index, IStr text) {
-    printfln("ERROR({}:{}): {}", rinState.scriptPath, index, text);
+    printf("ERROR({}:{}): {}{}", rinState.scriptPath, index, text, eol);
 }
 
 Fault prepareStory() {
@@ -57,16 +57,16 @@ Fault prepareStory() {
 
 Fault readMenuOption(ref Sz option) {
     auto options = rinState.story.menu;
-    foreach (i, item; options) printfln("{} | {}", i + 1, item);
+    foreach (i, item; options) printf("{} | {}{}", i + 1, item, eol);
     while (true) {
-        write(">>> ");
-        auto line = readln().trim();
+        stdio.write(">>> ");
+        auto line = stdio.readln().trim();
         auto number = line.toUnsigned();
         if (!number.isNone && number.xx >= 1 && number.xx <= options.length) {
             option = cast(Sz) (number.xx - 1);
             return Fault.none;
         }
-        printfln("Pick a number from 1 to {}.", options.length);
+        printf("Pick a number from 1 to {}.{}", options.length, eol);
     }
     println("\nNo option was picked.");
     return Fault.cannotRead;
@@ -130,8 +130,8 @@ int rinMain(string[] args) {
         rinState.scriptPath = args[$ - 1];
         if (auto fault = readTextIntoBuffer(rinState.scriptPath, rinState.story.script)) {
             switch (fault) with (Fault) {
-                case cannotOpen: printfln("Can't open `{}`.", rinState.scriptPath); break;
-                case cannotRead: printfln("Can't read `{}`.", rinState.scriptPath); break;
+                case cannotOpen: printf("Can't open `{}`.{}", rinState.scriptPath, eol); break;
+                case cannotRead: printf("Can't read `{}`.{}", rinState.scriptPath, eol); break;
                 default: break;
             }
             return 1;
