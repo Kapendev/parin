@@ -546,46 +546,14 @@ unittest {
 /// The list is cleared before writing if `canAppend` is false.
 /// For details on formatting behavior, see the `fmtIntoBufferWithStrs` function in the `ascii` module.
 IStr fmtIntoList(S = LStr, A...)(ref S list, bool canAppend, InterpolationHeader header, A args, InterpolationFooter footer) {
-    // NOTE: Both `fmtStr` and `fmtArgs` can be copy-pasted when working with IES. Main copy is in the `fmt` function.
-    enum fmtStr = () {
-        Str result;
-        static foreach (i, T; A) {
-            static if (isInterLitType!T) { result ~= args[i].toString(); }
-            else static if (isInterExpType!T) { result ~= defaultAsciiFmtArgStr; }
-        }
-        return result;
-    }();
-    enum fmtArgs = () {
-        Str result;
-        static foreach (i, T; A) {
-            static if (isInterLitType!T || isInterExpType!T) {}
-            else { result ~= "args[" ~ i.stringof ~ "],"; }
-        }
-        return result;
-    }();
+    mixin interpolationFmtParts!A;
     mixin("return fmtIntoList!S(list, canAppend, fmtStr,", fmtArgs, ");");
 }
 
 /// Prints formatted text to the given buffer.
 /// For details on formatting, see the `fmtIntoBuffer` function.
 IStr sprintf(S = LStr, A...)(ref S buffer, InterpolationHeader header, A args, InterpolationFooter footer) {
-    // NOTE: Both `fmtStr` and `fmtArgs` can be copy-pasted when working with IES. Main copy is in the `fmt` function.
-    enum fmtStr = () {
-        Str result;
-        static foreach (i, T; A) {
-            static if (isInterLitType!T) { result ~= args[i].toString(); }
-            else static if (isInterExpType!T) { result ~= defaultAsciiFmtArgStr; }
-        }
-        return result;
-    }();
-    enum fmtArgs = () {
-        Str result;
-        static foreach (i, T; A) {
-            static if (isInterLitType!T || isInterExpType!T) {}
-            else { result ~= "args[" ~ i.stringof ~ "],"; }
-        }
-        return result;
-    }();
+    mixin interpolationFmtParts!A;
     mixin("return sprintf(buffer, fmtStr,", fmtArgs, ");");
 }
 

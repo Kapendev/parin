@@ -1268,9 +1268,30 @@ version (D_BetterC) {
     IStr _D4core13interpolation16__getEmptyStringFNaNbNiNfZAya() { return ""; }
 }
 
-// NOTE: Helper functions.
-template isInterLitType(TT) { enum isInterLitType = is(TT == InterpolatedLiteral!_, alias _); }
-template isInterExpType(TT) { enum isInterExpType = is(TT == InterpolatedExpression!_, alias _); }
+/// Helper function for IES.
+template isInterpolatedLiteralType(TT) { enum isInterpolatedLiteralType = is(TT == InterpolatedLiteral!_, alias _); }
+/// Helper function for IES.
+template isInterpolatedExpressionType(TT) { enum isInterpolatedExpressionType = is(TT == InterpolatedExpression!_, alias _); }
+
+/// Declares `fmtStr` and `fmtArgs` for an IES call. Expects `A` and `args` in the scope where it is mixed in.
+mixin template interpolationFmtParts(A...) {
+    enum fmtStr = () {
+        Str result;
+        static foreach (i, T; A) {
+            static if (isInterpolatedLiteralType!T) { result ~= args[i].toString(); }
+            else static if (isInterpolatedExpressionType!T) { result ~= defaultAsciiFmtArgStr; }
+        }
+        return result;
+    }();
+    enum fmtArgs = () {
+        Str result;
+        static foreach (i, T; A) {
+            static if (isInterpolatedLiteralType!T || isInterpolatedExpressionType!T) {}
+            else { result ~= "args[" ~ i.stringof ~ "],"; }
+        }
+        return result;
+    }();
+}
 // === END IES Support
 
 /// Converts the given value to a temporary string representation.
@@ -1403,23 +1424,7 @@ IStr fmtIntoBuffer(A...)(Str buffer, IStr fmtStr, A args) {
 }
 
 IStr fmtIntoBuffer(A...)(Str buffer, InterpolationHeader header, A args, InterpolationFooter footer) {
-    // NOTE: Both `fmtStr` and `fmtArgs` can be copy-pasted when working with IES. Main copy is in the `fmt` function.
-    enum fmtStr = () {
-        Str result;
-        static foreach (i, T; A) {
-            static if (isInterLitType!T) { result ~= args[i].toString(); }
-            else static if (isInterExpType!T) { result ~= defaultAsciiFmtArgStr; }
-        }
-        return result;
-    }();
-    enum fmtArgs = () {
-        Str result;
-        static foreach (i, T; A) {
-            static if (isInterLitType!T || isInterExpType!T) {}
-            else { result ~= "args[" ~ i.stringof ~ "],"; }
-        }
-        return result;
-    }();
+    mixin interpolationFmtParts!A;
     return mixin("fmtIntoBuffer(buffer, fmtStr,", fmtArgs, ")");
 }
 
@@ -1444,23 +1449,7 @@ IStr fmt(A...)(IStr fmtStr, A args) {
 }
 
 IStr fmt(A...)(InterpolationHeader header, A args, InterpolationFooter footer) {
-    // NOTE: Both `fmtStr` and `fmtArgs` can be copy-pasted when working with IES. Main copy is in the `fmt` function.
-    enum fmtStr = () {
-        Str result;
-        static foreach (i, T; A) {
-            static if (isInterLitType!T) { result ~= args[i].toString(); }
-            else static if (isInterExpType!T) { result ~= defaultAsciiFmtArgStr; }
-        }
-        return result;
-    }();
-    enum fmtArgs = () {
-        Str result;
-        static foreach (i, T; A) {
-            static if (isInterLitType!T || isInterExpType!T) {}
-            else { result ~= "args[" ~ i.stringof ~ "],"; }
-        }
-        return result;
-    }();
+    mixin interpolationFmtParts!A;
     return mixin("fmt(fmtStr,", fmtArgs, ")");
 }
 
