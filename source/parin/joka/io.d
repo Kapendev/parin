@@ -99,7 +99,7 @@ Sz printf(StdStream stream = StdStream.output, A...)(IStr fmtStr, A args) {
 /// For details on formatting, see the `fmtIntoBuffer` function.
 Sz printf(StdStream stream = StdStream.output, A...)(InterpolationHeader header, A args, InterpolationFooter footer) {
     mixin interpolationFmtParts!A;
-    return mixin("printf!stream(fmtStr,", fmtArgs, ");");
+    mixin("return printf!stream(fmtStr,", fmtArgs, ");");
 }
 
 /// Prints text to stdout.

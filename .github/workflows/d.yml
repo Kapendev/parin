@@ -30,9 +30,3 @@ jobs:
       run: |
         dub run :setup -- vendor
         dub test --verbose
-  test-macos:
-    runs-on: macos-latest
-    steps:
-    - name: Test
-      run: |
-        echo 'I am a stupid OS for stupid people that like apples and smart phones.'
