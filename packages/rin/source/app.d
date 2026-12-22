@@ -90,7 +90,7 @@ Fault updateStory() {
 /// Works like the `echo -n` command in POS*X compliant shells.
 @safe nothrow @nogc
 void echon(IStr[] text...) {
-    foreach (part; text) basicPrint(part);
+    foreach (part; text) stdWrite(part);
 }
 
 /// Basic print function that can be used with types that have an `EchonFunc` field.

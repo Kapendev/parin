@@ -34,9 +34,9 @@ enum StdStream : ubyte {
     error,  /// Standard error.
 }
 
-/// Basic print function that returns the bytes written.
+/// Writes text to a standard stream and returns the bytes written.
 @trusted nothrow @nogc
-Sz basicPrint(IStr text, StdStream stream = StdStream.output) {
+Sz stdWrite(IStr text, StdStream stream = StdStream.output) {
     if (text.length == 0 || stream == StdStream.input) return 0;
 
     Sz result = 0;
@@ -59,10 +59,40 @@ Sz basicPrint(IStr text, StdStream stream = StdStream.output) {
     return result;
 }
 
+/// Reads from a standard stream and returns the bytes read.
+@trusted nothrow @nogc
+Sz stdRead(Str buffer, StdStream stream = StdStream.input) {
+    if (buffer.length == 0 || stream != StdStream.input) return 0;
+    version (Emscripten) {
+        return stdc.fread(buffer.ptr, 1, buffer.length, stdc.stdin);
+    } else version (WASI) {
+        auto wasiBytes = wasi.Size();
+        auto wasiBuffer = wasi.toIovec(buffer);
+        wasi.fdRead(wasi.stdin, &wasiBuffer, 1, &wasiBytes);
+        return wasiBytes;
+    } else version (WASM4) {
+        return 0;
+    } else {
+        return stdc.fread(buffer.ptr, 1, buffer.length, stdc.stdin);
+    }
+}
+
+/// Reads one line from a standard stream into the buffer and returns the bytes read, without the newline.
+@trusted nothrow @nogc
+Sz stdReadLine(Str buffer, StdStream stream = StdStream.input) {
+    Sz count = 0;
+    while (count < buffer.length) {
+        if (stdRead(buffer[count .. count + 1], stream) == 0) break;
+        if (buffer[count] == '\n') break;
+        count += 1;
+    }
+    return count;
+}
+
 /// Prints formatted text to stdout.
 /// For details on formatting, see the `fmtIntoBuffer` function.
 Sz printf(StdStream stream = StdStream.output, A...)(IStr fmtStr, A args) {
-    return basicPrint(fmtStr.fmt(args), stream);
+    return stdWrite(fmtStr.fmt(args), stream);
 }
 
 /// Prints formatted text to stdout.
