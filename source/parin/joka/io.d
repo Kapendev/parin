@@ -11,8 +11,6 @@ module parin.joka.io;
 import parin.joka.memory;
 import parin.joka.types;
 
-// TODO: Should be changed with something better?
-//   There could be a backend file like in Parin that has an IO interface.
 version (Emscripten) {
     import stdc = parin.joka.stdc;
 } else version (WASI) {
@@ -29,7 +27,6 @@ enum stdin  = StdStream.input;  /// Standard input.
 enum stdout = StdStream.output; /// Standard output.
 enum stderr = StdStream.error;  /// Standard error.
 
-// NOTE: Looks like a bad idea, but anyway. Will change it maybe one day when I go do IO stuff and not game stuff.
 /// Standard OS streams.
 enum StdStream : ubyte {
     input,  /// Standard input.
@@ -39,70 +36,67 @@ enum StdStream : ubyte {
 
 /// Basic print function that returns the bytes written.
 @trusted nothrow @nogc
-void basicPrint(IStr text, StdStream stream = StdStream.output, Sz* writtenCount = null) {
-    if (writtenCount) *writtenCount = 0;
-    if (text.length == 0 || stream == StdStream.input) return;
+Sz basicPrint(IStr text, StdStream stream = StdStream.output) {
+    if (text.length == 0 || stream == StdStream.input) return 0;
+
+    Sz result = 0;
     version (Emscripten) {
-        auto targetStream = stream == StdStream.output ? stdc.stdout : stdc.stderr;
-        auto stdcBytes = stdc.fwrite(text.ptr, 1, text.length, targetStream);
-        if (writtenCount) *writtenCount = stdcBytes;
+        result = stdc.fwrite(text.ptr, 1, text.length, stream == StdStream.output ? stdc.stdout : stdc.stderr);
     } else version (WASI) {
-        auto targetStream = stream == StdStream.output ? wasi.stdout : wasi.stderr;
         auto wasiBytes = wasi.Size();
         auto wasiText = wasi.toCiovec(text);
-        wasi.fdWrite(targetStream, &wasiText, 1, &wasiBytes);
-        if (writtenCount) *writtenCount = wasiBytes;
+        wasi.fdWrite(stream == StdStream.output ? wasi.stdout : wasi.stderr, &wasiText, 1, &wasiBytes);
+        result = wasiBytes;
     } else version (WASM4) {
-        char[128] buffer = void;
-        if (buffer.length < text.length + 1) return;
+        char[64] buffer = void;
         buffer.copyChars(text);
         buffer[text.length] = '\0';
         wasm4.trace(buffer.ptr);
-        if (writtenCount) *writtenCount = text.length;
+        result = text.length;
     } else {
-        auto targetStream = stream == StdStream.output ? stdc.stdout : stdc.stderr;
-        auto stdcBytes = stdc.fwrite(text.ptr, 1, text.length, targetStream);
-        if (writtenCount) *writtenCount = stdcBytes;
+        result = stdc.fwrite(text.ptr, 1, text.length, stream == StdStream.output ? stdc.stdout : stdc.stderr);
     }
-}
-
-/// Basic print function that returns the bytes written.
-@trusted nothrow @nogc
-void basicPrint(IStr text, StdStream stream = StdStream.output, ref Sz writtenCount) {
-    basicPrint(text, stream, &writtenCount);
+    return result;
 }
 
 /// Prints formatted text to stdout.
 /// For details on formatting, see the `fmtIntoBuffer` function.
-void printf(StdStream stream = StdStream.output, A...)(IStr fmtStr, A args) {
-    basicPrint(fmtStr.fmt(args), stream);
+Sz printf(StdStream stream = StdStream.output, A...)(IStr fmtStr, A args) {
+    return basicPrint(fmtStr.fmt(args), stream);
 }
 
 /// Prints formatted text to stdout.
 /// For details on formatting, see the `fmtIntoBuffer` function.
-void printf(StdStream stream = StdStream.output, A...)(InterpolationHeader header, A args, InterpolationFooter footer) {
+Sz printf(StdStream stream = StdStream.output, A...)(InterpolationHeader header, A args, InterpolationFooter footer) {
     mixin interpolationFmtParts!A;
-    mixin("printf(fmtStr,", fmtArgs, ");");
+    return mixin("printf!stream(fmtStr,", fmtArgs, ");");
 }
 
 /// Prints text to stdout.
-void print(StdStream stream = StdStream.output, A...)(A args) {
+Sz print(StdStream stream = StdStream.output, A...)(A args) {
+    Sz result = 0;
     static if (is(A[0] == Sep)) {
         static foreach (i, arg; args[1 .. $]) {
-            if (i) printf!stream("{}", args[0].value);
-            printf!stream("{}", arg);
+            if (i) {
+                result += printf!stream("{}", args[0].value);
+            } else {
+                result += printf!stream("{}", arg);
+            }
         }
     } else {
         static foreach (arg; args) {
-            printf!stream("{}", arg);
+            result += printf!stream("{}", arg);
         }
     }
+    return result;
 }
 
 /// Prints text with a new line at the end to stdout.
-void println(StdStream stream = StdStream.output, A...)(A args) {
-    print!stream(args);
-    print!stream(eol);
+Sz println(StdStream stream = StdStream.output, A...)(A args) {
+    Sz result = 0;
+    result += print!stream(args);
+    result += print!stream(eol);
+    return result;
 }
 
 /// Reads an file in one go and store the data inside a buffer.
