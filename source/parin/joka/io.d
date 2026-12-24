@@ -23,10 +23,6 @@ version (Emscripten) {
     import stdc = parin.joka.stdc;
 }
 
-enum stdin  = StdStream.input;  /// Standard input.
-enum stdout = StdStream.output; /// Standard output.
-enum stderr = StdStream.error;  /// Standard error.
-
 /// Standard OS streams.
 enum StdStream : ubyte {
     input,  /// Standard input.
@@ -49,10 +45,11 @@ Sz stdWrite(IStr text, StdStream stream = StdStream.output) {
         result = wasiBytes;
     } else version (WASM4) {
         char[64] buffer = void;
-        buffer.copyChars(text);
-        buffer[text.length] = '\0';
+        auto length = text.length < buffer.length ? text.length : buffer.length - 1; // NOTE: Long text is truncated.
+        buffer.copyChars(text[0 .. length]);
+        buffer[length] = '\0';
         wasm4.trace(buffer.ptr);
-        result = text.length;
+        result = length;
     } else {
         result = stdc.fwrite(text.ptr, 1, text.length, stream == StdStream.output ? stdc.stdout : stdc.stderr);
     }
@@ -77,18 +74,6 @@ Sz stdRead(Str buffer, StdStream stream = StdStream.input) {
     }
 }
 
-/// Reads one line from a standard stream into the buffer and returns the bytes read, without the newline.
-@trusted nothrow @nogc
-Sz stdReadLine(Str buffer, StdStream stream = StdStream.input) {
-    Sz count = 0;
-    while (count < buffer.length) {
-        if (stdRead(buffer[count .. count + 1], stream) == 0) break;
-        if (buffer[count] == '\n') break;
-        count += 1;
-    }
-    return count;
-}
-
 /// Prints formatted text to stdout.
 /// For details on formatting, see the `fmtIntoBuffer` function.
 Sz printf(StdStream stream = StdStream.output, A...)(IStr fmtStr, A args) {
@@ -107,11 +92,8 @@ Sz print(StdStream stream = StdStream.output, A...)(A args) {
     Sz result = 0;
     static if (is(A[0] == Sep)) {
         static foreach (i, arg; args[1 .. $]) {
-            if (i) {
-                result += printf!stream("{}", args[0].value);
-            } else {
-                result += printf!stream("{}", arg);
-            }
+            if (i) result += printf!stream("{}", args[0].value);
+            result += printf!stream("{}", arg);
         }
     } else {
         static foreach (arg; args) {

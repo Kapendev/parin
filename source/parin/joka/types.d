@@ -1335,7 +1335,7 @@ IStr toStr(T)(T value) {
             static foreach (i, member; T.tupleof) {
                 static if (is(typeof(T.tupleof[i]) : IStr)) buffer[bufferLength++] = '"';
                 temp = value.tupleof[i].toStr();
-                buffer[bufferLength .. bufferLength + temp.length] = temp;
+                copyChars(buffer[], temp, bufferLength);
                 bufferLength += temp.length;
                 static if (is(typeof(T.tupleof[i]) : IStr)) buffer[bufferLength++] = '"';
 

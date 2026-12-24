@@ -9,6 +9,8 @@ auto juice = Juice();
 auto atlas = TextureId();
 auto textured = false;
 
+Rgba[3] palette = [blue, cyan, white];
+
 void ready() {
     lockResolution(320, 180);
     atlas = loadTexture("parin_atlas.png");
@@ -56,7 +58,7 @@ bool update(float dt) {
     if ('4'.isPressed) juice.dust(player.bottomPoint, Vec2(0.0, 1.0), 10, gray4, 1.0, atlas, atlasArea);
     if ('5'.isPressed) juice.sparkle(player.centerPoint, 12, yellow, 1.0, atlas, atlasArea);
     if ('6'.isPressed) juice.freeze(0.2, white.alpha(128));
-    if ('7'.isPressed) juice.confetti(player.centerPoint, 30, [blue, cyan, white]);
+    if ('7'.isPressed) juice.confetti(player.centerPoint, 30, palette);
 
     with (Attached(camera)) {
         drawLine(Vec2(0.0, 150.0), Vec2(320.0, 150.0), gray1, 2.0);

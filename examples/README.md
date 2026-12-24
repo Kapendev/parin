@@ -16,5 +16,4 @@ This folder provides example projects to help you get started.
 
 * [Basics](basics): Basic examples to get familiar with Parin.
 * [Games](games): Examples focused on making simple games with Parin.
-* [UIUI](uiui): Examples demonstrating how to use the `parin.addons.uiui` module.
 * [Integrations](integrations): Examples using Parin with other libraries.

@@ -112,6 +112,8 @@ enum defaultEngineAssetsPathCapacity = (8 / defaultEngineResourceScaleDenominato
 enum defaultEngineScreenshotTargetPathCapacity = (2 / defaultEngineResourceScaleDenominator) * kilobyte;
 /// The default capacity of the frame arena.
 enum defaultEngineArenaCapacity = (4 / defaultEngineResourceScaleDenominator) * megabyte;
+/// The default capacity of the depth sort buffers.
+enum defaultEngineDepthSortCapacity = 32768;
 
 /// The first default color used for debug drawing.
 enum defaultEngineDebugColor1 = white.alpha(140);
@@ -679,7 +681,7 @@ void openWindow(int width, int height, const(IStr)[] args, IStr title = defaultE
     _engineState = cast(EngineState*) jokaMalloc(EngineState.sizeof);
     if (_engineState == null) return;
     *_engineState = EngineState.init;
-    _engineState.depthSortData = DepthSortData(32768); // NOTE: MAGIC NUMBER LOL.
+    _engineState.depthSortData = DepthSortData(defaultEngineDepthSortCapacity);
     _engineState.tasks.push(Task());
     _engineState.arena.ready(defaultEngineArenaCapacity);
     if (args.length) _engineState.assetsPath.append(pathConcat(args[0].pathDirName, "assets"));
@@ -1718,7 +1720,7 @@ Fault lastLoadOrSaveFault() {
 bool didLoadOrSaveSucceed(Fault fault, IStr message) {
     if (fault == Fault.none) return true;
     _engineState.lastLoadOrSaveFault = fault;
-    if (isLoggingLoadOrSaveFaults) printf!stderr("{}{}", message, eol);
+    if (isLoggingLoadOrSaveFaults) printf!(StdStream.error)("{}{}", message, eol);
     return false;
 }
 

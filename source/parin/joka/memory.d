@@ -1728,17 +1728,17 @@ struct Grid(T, D = List!T) if (isBasicContainerType!D) {
         tiles.reserve(newCapacity, file, line);
     }
 
-    void resizeBlank(Sz newRowCount, Sz newColCount, IStr file = __FILE__, Sz line = __LINE__) {
-        tiles.resizeBlank(newRowCount * newColCount, file, line);
+    bool resizeBlank(Sz newRowCount, Sz newColCount, IStr file = __FILE__, Sz line = __LINE__) {
+        if (tiles.resizeBlank(newRowCount * newColCount, file, line)) return true;
         rowCount = newRowCount;
         colCount = newColCount;
+        return false;
     }
 
-    void resize(Sz newRowCount, Sz newColCount, IStr file = __FILE__, Sz line = __LINE__) {
-        tiles.resizeBlank(newRowCount * newColCount, file, line);
+    bool resize(Sz newRowCount, Sz newColCount, IStr file = __FILE__, Sz line = __LINE__) {
+        if (resizeBlank(newRowCount, newColCount, file, line)) return true;
         tiles.fill(T.init);
-        rowCount = newRowCount;
-        colCount = newColCount;
+        return false;
     }
 
     void fill(T value) {
