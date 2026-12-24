@@ -8,7 +8,8 @@ auto viewport = ViewportId();
 void ready() {
     lockResolution(320, 180);
     atlas = loadTexture("parin_atlas.png");
-    viewport = loadViewport(128, 128, blank); // Create a viewport with no background.
+    // Create a viewport with no background.
+    viewport = loadViewport(128, 128, blank);
 }
 
 bool update(float dt) {

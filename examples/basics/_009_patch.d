@@ -13,6 +13,7 @@ void ready() {
 bool update(float dt) {
     // Draw a 9-patch with a size based on the mouse position.
     drawTextureSlice(atlas, patch, Rect(8, 8, mouse - 8), Margin(16), true);
+    drawText("Move the mouse.", resolution * 0.5, DrawOptions(Hook.center));
     return false;
 }
 

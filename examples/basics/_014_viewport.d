@@ -5,7 +5,8 @@ import parin;
 auto viewport = ViewportId();
 
 void ready() {
-    viewport = loadViewport(resolutionWidth / 2, resolutionHeight / 2, black); // Create a viewport with a black background.
+    // Create a viewport with a black background.
+    viewport = loadViewport(resolutionWidth / 2, resolutionHeight / 2, black);
 }
 
 bool update(float dt) {
@@ -21,7 +22,7 @@ bool update(float dt) {
     }
     // Draw the viewport and other things inside the window.
     drawViewport(viewport, resolution * 0.5, DrawOptions(Hook.center));
-    drawText("Move the mouse inside the box and resize the window.", Vec2(12), DrawOptions(Vec2(2)));
+    drawText("Move the mouse inside the box and resize the window.", Vec2(12), DrawOptions(Vec2(3)));
     return false;
 }
 

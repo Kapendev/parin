@@ -1,9 +1,9 @@
-/// A fun example that makes text bounce inside the window.
+/// An example that makes text bounce inside the window.
 
 import parin;
 
-auto dvd = Rect(0, 0, 6 * 3, 12 * 1); /// The position and size of the text.
-auto dvdDirection = Vec2(1, 1);       /// The move direction of the text.
+auto dvd = Rect(0, 0, 6 * 3, 12 * 1); // The position and size.
+auto dvdDirection = Vec2(1, 1);       // The move direction.
 
 void ready() {
     lockResolution(320, 180);

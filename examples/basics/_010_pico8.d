@@ -19,7 +19,8 @@ bool update(float dt) {
 
 mixin runGame!(ready, update, null);
 
-// --- Pico8 workflow
+
+// --- Pico8 Workflow
 
 auto drawIdAtlas    = TextureId(); /// The atlas texture that has all the game tiles.
 auto drawIdAreaSize = Vec2(16);    /// The size of the tiles on the atlas texture.

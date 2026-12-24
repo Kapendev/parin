@@ -8,7 +8,7 @@ auto world = BoxWorld();
 auto playerId = BoxActorId();
 auto platformId = BoxWallId();
 auto liftId = BoxWallId();
-auto playerMover = BoxMover(2, 1, 0.3, 4); // Create a mover with: speed=2, acceleration=1, gravity=0.3, jump=4
+auto playerMover = BoxMover(2, 1, 0.3, 4); // speed=2, acceleration=1, gravity=0.3, jump=4
 auto spawnPoint = IVec2(40, 148);
 auto wallSpeed = 60;
 

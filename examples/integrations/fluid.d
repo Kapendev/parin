@@ -1,5 +1,6 @@
 /// This example shows how to use Parin with Fluid.
 /// Repository: https://github.com/Samerion/Fluid
+/// NOTE: You can't run this without FLUID, so IGNORE!
 
 import parin;
 import fluid;

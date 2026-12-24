@@ -5,8 +5,10 @@ import parin;
 
 Entities entities;
 
-alias Entity = Union!(EntityBase, Actor, Player); // The `Union` type allows a single variable to hold one of several different types.
-alias Entities = GenList!Entity; // A generational list to store and manage the entities.
+// The `Union` type allows a single variable to hold one of several different types.
+alias Entity = Union!(EntityBase, Actor, Player);
+// A generational list to store and manage the entities.
+alias Entities = GenList!Entity;
 
 // Ensure at compile time that all types in the union have `EntityBase` as their first field.
 // This guarantees that using `.base` is always safe, regardless of the active type.
