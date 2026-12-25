@@ -43,7 +43,7 @@ enum engineFontSmall = FontId(ResourceId(2));
 /// The engine viewport identifier.
 enum engineViewport = ViewportId(ResourceId(1));
 /// The engine's version ID. Search `PHP_VERSION_ID` on DuckDuckGo for more information about how it works.
-enum engineVersionId = 0 * 10000 + 2 * 100 + 6;
+enum engineVersionId = 0 * 10000 + 2 * 100 + 7;
 
 /// The engine CLI arguments struct.
 enum engineCliArgsStructStr = `struct EngineCliArgs {

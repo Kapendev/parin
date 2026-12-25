@@ -42,7 +42,7 @@ alias BitSetCommonDataType = ulong;
 alias BitSet = GBitSet!BitSetCommonDataType;
 
 /// Joka's version ID. Search `PHP_VERSION_ID` on DuckDuckGo for more information about how it works.
-enum jokaVersionId = 0 * 10000 + 2 * 100 + 0;
+enum jokaVersionId = 0 * 10000 + 2 * 100 + 1;
 
 enum kilobyte = 1024;            /// The size of one kilobyte in bytes.
 enum megabyte = 1024 * kilobyte; /// The size of one megabyte in bytes.
