@@ -5,7 +5,7 @@ import parin;
 auto player = Circ(4);
 auto playerDirection = Vec2(0, -1);
 auto playerParts = List!Vec2();
-auto playerNewPartTimer = Timer(0.2);
+auto playerNewPartTimer = Timer(0.2, false);
 
 void addPart() {
     if (playerParts.length) {

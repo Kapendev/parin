@@ -1207,7 +1207,7 @@ struct GTimer(alias elapsedTickTimeFunc) {
     @safe nothrow @nogc:
 
     /// Initializes the timer with the specified duration and repeat behavior.
-    this(float duration, bool canRepeat = false) {
+    this(float duration, bool canRepeat) {
         this.duration = duration;
         this.canRepeat = canRepeat;
     }
@@ -1317,7 +1317,7 @@ struct GTimer(alias elapsedTickTimeFunc) {
 
     /// Returns the current progress (between 0.0 to 1.0).
     float progress() {
-        return duration  == 0.0f ? 0.0f : time / duration;
+        return duration == 0.0f ? 0.0f : time / duration;
     }
 
     /// Returns the remaining progress (between 0.0 to 1.0).

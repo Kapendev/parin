@@ -3,8 +3,8 @@
 import parin;
 
 auto gameCounter = 0;
-auto hurtTimer = Timer(1.5);
-auto spaceTimer = Timer(1.5);
+auto hurtTimer = Timer(1.5, false);
+auto spaceTimer = Timer(1.5, false);
 auto pipes = List!Rect();
 auto pipesSpacing = 65;
 auto pipesOffset = 40;
