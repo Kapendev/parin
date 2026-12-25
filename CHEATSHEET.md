@@ -122,7 +122,7 @@ struct Timer {
     bool canRepeat;
 
     /// Initializes the timer with the specified duration and repeat behavior.
-    this(float duration, bool canRepeat = false);
+    this(float duration, bool canRepeat);
 
     /// Returns true if the timer is currently paused.
     bool isPaused();
