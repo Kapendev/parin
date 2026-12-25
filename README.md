@@ -2,6 +2,7 @@
 
 [![DUB](https://img.shields.io/dub/v/parin)](https://code.dlang.org/packages/parin)
 [![License](https://img.shields.io/github/license/Kapendev/parin)](LICENSE)
+[![Website](https://img.shields.io/badge/website-kapendev.xyz%2Fparin-blue)](https://kapendev.xyz/parin/)
 [![Docs](https://img.shields.io/badge/docs-dlang.uk%2Fparin-blue)](https://dlang.uk/parin/index.html)
 
 A delightfully simple 2D game engine for the [D programming language](https://dlang.org/).
