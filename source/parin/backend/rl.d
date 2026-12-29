@@ -28,6 +28,7 @@ version (Emscripten) {
 
 enum defaultBackendMaxSurfaceCount = 4;
 enum defaultBackendMaxSurfaceSide = 1024;
+enum defaultBackendMaxLargeSurfaceCount = 8;
 // ----------
 
 alias BasicContainer(T)  = FixedList!(T, defaultBackendResourcesCapacity);
@@ -94,6 +95,10 @@ struct BackendState {
     IVec2 surfaceCursor;
     int surfaceRowHeight;
     int surfaceCurrentSlot;
+    StaticArray!(RlTexture, defaultBackendMaxLargeSurfaceCount) largeSurfaceTextures;
+    StaticArray!(bool, defaultBackendMaxLargeSurfaceCount) largeSurfaceIsUsed;
+    Rgba* surfaceCopyBuffer;
+    Sz surfaceCopyCapacity;
 
     uint elapsedTicks;
     int fpsMax;
@@ -153,22 +158,6 @@ void openWindow(int width, int height, IStr title, bool vsync, int fpsMax, int w
     rl.SetWindowMinSize(windowMinWidth, windowMinHeight);
     rl.rlSetBlendFactorsSeparate(0x0302, 0x0303, 1, 0x0303, 0x8006, 0x8006);
 
-    // Create the buffer texture for surfaces.
-    {
-        auto image = rl.Image();
-        image.data = jokaMalloc(Rgba.sizeof * defaultBackendMaxSurfaceSide * defaultBackendMaxSurfaceSide);
-        image.width = defaultBackendMaxSurfaceSide;
-        image.height = defaultBackendMaxSurfaceSide;
-        image.mipmaps = 1;
-        image.format = rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
-        foreach (ref buffer; _backendState.surfaceTextureBuffers) {
-            buffer.data = rl.LoadTextureFromImage(image);
-            rl.SetTextureFilter(buffer.data, toRl(Filter.init));
-            rl.SetTextureWrap(buffer.data, toRl(Wrap.init));
-        }
-        jokaFree(image.data);
-    }
-
     version (Emscripten) {
         static extern(C) nothrow @nogc bool _webMouseCallback(int eventType, em.EmscriptenMouseEvent* mouseEvent, void* userData) {
             switch (eventType) {
@@ -207,8 +196,12 @@ void closeWindow() {
     freeAllViewports(false);
 
     foreach (ref buffer; _backendState.surfaceTextureBuffers) {
-        rl.UnloadTexture(buffer.data);
+        if (buffer.data.id) rl.UnloadTexture(buffer.data);
     }
+    foreach (ref buffer; _backendState.largeSurfaceTextures) {
+        if (buffer.data.id) rl.UnloadTexture(buffer.data);
+    }
+    rl.MemFree(_backendState.surfaceCopyBuffer);
     jokaFree(_backendState);
     _backendState = null;
 
@@ -243,7 +236,12 @@ Maybe!Surface loadSurface(const(ubyte)[] memory, IStr ext = ".png", IStr file = 
 Maybe!ResourceId loadTexture(IStr path) {
     auto resource = rl.LoadTexture(path.toStrz().getOr());
     if (resource.id == 0) return Maybe!ResourceId(Fault.cannotFind);
-    return Maybe!ResourceId(_backendState.textures.append(RlTexture(resource)));
+    auto id = _backendState.textures.append(RlTexture(resource));
+    if (id == GenIndex.invalidIndex) {
+        rl.UnloadTexture(resource);
+        return Maybe!ResourceId(Fault.overflow);
+    }
+    return Maybe!ResourceId(id);
 }
 
 Maybe!ResourceId loadTexture(const(ubyte)[] memory, IStr ext = ".png") {
@@ -253,19 +251,82 @@ Maybe!ResourceId loadTexture(const(ubyte)[] memory, IStr ext = ".png") {
     auto resource = rl.LoadTextureFromImage(image);
     rl.UnloadImage(image);
     if (resource.id == 0) return Maybe!ResourceId(Fault.cannotFind);
-    return Maybe!ResourceId(_backendState.textures.append(RlTexture(resource)));
+    auto id = _backendState.textures.append(RlTexture(resource));
+    if (id == GenIndex.invalidIndex) {
+        rl.UnloadTexture(resource);
+        return Maybe!ResourceId(Fault.overflow);
+    }
+    return Maybe!ResourceId(id);
+}
+
+Maybe!ResourceId loadTexture(ref Surface surface) {
+    auto resource = RlTexture(_loadTextureFromSurface(surface));
+    if (resource.data.id == 0) return Maybe!ResourceId(Fault.invalid);
+
+    auto id = _backendState.textures.append(resource);
+    if (id == GenIndex.invalidIndex) {
+        rl.UnloadTexture(resource.data);
+        return Maybe!ResourceId(Fault.overflow);
+    }
+    textureSetFilter(id, surface.filter);
+    textureSetWrap(id, surface.wrap);
+    return Maybe!ResourceId(id);
+}
+
+void updateTexture(ResourceId id, ref Surface surface) {
+    if (!textureIsValid(id) || !_hasAllPixels(surface)) return;
+    auto resource = &_backendState.textures[id];
+    // NOTE: Draws that are waiting would also get the new pixels.
+    rl.rlDrawRenderBatchActive();
+
+    if (resource.data.width == surface.width && resource.data.height == surface.height) {
+        rl.UpdateTexture(resource.data, surface.pixels.ptr);
+        if (resource.data.mipmaps > 1) rl.GenTextureMipmaps(&resource.data);
+    } else {
+        auto data = _loadTextureFromSurface(surface);
+        if (data.id == 0) return;
+        rl.UnloadTexture(resource.data);
+        resource.data = data;
+        textureSetFilter(id, resource.filter);
+        textureSetWrap(id, resource.wrap);
+    }
+}
+
+bool _hasAllPixels(ref Surface surface) {
+    return surface.width > 0 && surface.height > 0 && surface.pixels.length >= cast(Sz) surface.width * surface.height;
+}
+
+rl.Texture2D _loadTextureFromSurface(ref Surface surface) {
+    if (!_hasAllPixels(surface)) return rl.Texture2D();
+    auto image = rl.Image();
+    image.data = surface.pixels.ptr;
+    image.width = surface.width;
+    image.height = surface.height;
+    image.mipmaps = 1;
+    image.format = rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+    return rl.LoadTextureFromImage(image);
 }
 
 Maybe!ResourceId loadFont(IStr path, int size, int runeSpacing, int lineSpacing, IStr32 runes) {
     auto resource = rl.LoadFontEx(path.toStrz().getOr(), size, runes.length ? cast(int*) runes.ptr : null, cast(int) runes.length);
     if (resource.texture.id == 0 || resource.texture.id == rl.GetFontDefault().texture.id) return Maybe!ResourceId(Fault.cannotFind);
-    return Maybe!ResourceId(_backendState.fonts.push(RlFont(resource, runeSpacing >= 0 ? runeSpacing : 0, lineSpacing >= 0 ? lineSpacing : size)));
+    auto id = _backendState.fonts.append(RlFont(resource, runeSpacing >= 0 ? runeSpacing : 0, lineSpacing >= 0 ? lineSpacing : size));
+    if (id == GenIndex.invalidIndex) {
+        rl.UnloadFont(resource);
+        return Maybe!ResourceId(Fault.overflow);
+    }
+    return Maybe!ResourceId(id);
 }
 
 Maybe!ResourceId loadFont(const(ubyte)[] memory, int size, int runeSpacing, int lineSpacing, IStr32 runes, IStr ext = ".ttf") {
     auto resource = rl.LoadFontFromMemory(ext.toStrz().getOr(), memory.ptr, cast(int) memory.length, size, runes.length ? cast(int*) runes.ptr : null, cast(int) runes.length);
     if (resource.texture.id == 0 || resource.texture.id == rl.GetFontDefault().texture.id) return Maybe!ResourceId(Fault.invalid);
-    return Maybe!ResourceId(_backendState.fonts.append(RlFont(resource, runeSpacing >= 0 ? runeSpacing : 0, lineSpacing >= 0 ? lineSpacing : size)));
+    auto id = _backendState.fonts.append(RlFont(resource, runeSpacing >= 0 ? runeSpacing : 0, lineSpacing >= 0 ? lineSpacing : size));
+    if (id == GenIndex.invalidIndex) {
+        rl.UnloadFont(resource);
+        return Maybe!ResourceId(Fault.overflow);
+    }
+    return Maybe!ResourceId(id);
 }
 
 Maybe!ResourceId loadFont(ResourceId texture, int tileWidth, int tileHeight) {
@@ -275,6 +336,7 @@ Maybe!ResourceId loadFont(ResourceId texture, int tileWidth, int tileHeight) {
     auto rowCount = textureHeight(texture) / tileHeight;
     auto colCount = textureWidth(texture) / tileWidth;
     auto maxCount = rowCount * colCount;
+    if (maxCount <= 0) return Maybe!ResourceId(Fault.invalid);
     newResource.baseSize = tileHeight;
     newResource.glyphCount = maxCount;
     newResource.glyphPadding = 0;
@@ -298,8 +360,14 @@ Maybe!ResourceId loadFont(ResourceId texture, int tileWidth, int tileHeight) {
         newResource.glyphs[i] = rl.GlyphInfo();
         newResource.glyphs[i].value = i + 32;
     }
+    auto id = _backendState.fonts.append(RlFont(newResource, 0, tileHeight));
+    if (id == GenIndex.invalidIndex) {
+        rl.MemFree(newResource.recs);
+        rl.MemFree(newResource.glyphs);
+        return Maybe!ResourceId(Fault.overflow);
+    }
     _backendState.textures.remove(texture); // Remove ID, but not the resource.
-    return Maybe!ResourceId(_backendState.fonts.push(RlFont(newResource, 0, tileHeight)));
+    return Maybe!ResourceId(id);
 }
 
 Maybe!ResourceId loadViewport(int width, int height, Rgba color, Blend blend) {
@@ -308,7 +376,12 @@ Maybe!ResourceId loadViewport(int width, int height, Rgba color, Blend blend) {
     if (resource.data.id == 0) return Maybe!ResourceId(Fault.cannotFind);
     resource.color = color;
     resource.blend = blend;
-    return Maybe!ResourceId(_backendState.viewports.push(resource));
+    auto id = _backendState.viewports.append(resource);
+    if (id == GenIndex.invalidIndex) {
+        rl.UnloadRenderTexture(resource.data);
+        return Maybe!ResourceId(Fault.overflow);
+    }
+    return Maybe!ResourceId(id);
 }
 
 Maybe!ResourceId loadSound(IStr path, float volume, float pitch, bool canRepeat, float pitchVariance = 1.0f) {
@@ -329,7 +402,12 @@ Maybe!ResourceId loadSound(IStr path, float volume, float pitch, bool canRepeat,
         if (isEmpty) {
             return Maybe!ResourceId(Fault.invalid);
         } else {
-            auto id = _backendState.sounds.push(resource);
+            auto id = _backendState.sounds.append(resource);
+            if (id == GenIndex.invalidIndex) {
+                if (resource.data.isType!(rl.Sound)) rl.UnloadSound(resource.data.as!(rl.Sound)());
+                else rl.UnloadMusicStream(resource.data.as!(rl.Music)());
+                return Maybe!ResourceId(Fault.overflow);
+            }
             soundSetVolume(id, volume);
             soundSetPitch(id, pitch, true);
             soundSetCanRepeat(id, canRepeat);
@@ -1046,7 +1124,12 @@ Maybe!ResourceId takeScreenshotAndUseAsTexture(ResourceId canvasViewportId, bool
     auto resource = rl.LoadTextureFromImage(image);
     rl.UnloadImage(image);
     if (resource.id == 0) return Maybe!ResourceId(Fault.cannotFind);
-    return Maybe!ResourceId(_backendState.textures.append(RlTexture(resource)));
+    auto id = _backendState.textures.append(RlTexture(resource));
+    if (id == GenIndex.invalidIndex) {
+        rl.UnloadTexture(resource);
+        return Maybe!ResourceId(Fault.overflow);
+    }
+    return Maybe!ResourceId(id);
 }
 
 void openUrl(IStr url) {
@@ -1374,6 +1457,7 @@ void beginDrawing() {
 
 void endDrawing() {
     rl.EndDrawing();
+    _backendState.largeSurfaceIsUsed[] = false;
 }
 
 void beginCamera(ref Camera camera, Vec2 canvasSize, Rounding type) {
@@ -1466,23 +1550,40 @@ void drawLine(Line area, Rgba color, float thickness) {
 }
 
 void drawSurface(ref Surface surface, Rect area, Rect target, Vec2 origin, float rotation, Rgba color) {
-    // FROM RAYLIB:
-    //   Update GPU texture rectangle with new data
-    //   NOTE 1: pixels data must match texture.format
-    //   NOTE 2: pixels data must contain as many pixels as rec contains
-    //   NOTE 3: rec must fit completely within texture's width and height
+    if (surface.width <= 0 || surface.height <= 0) return;
+    if (surface.pixels.length < cast(Sz) surface.width * surface.height) return;
 
-    // Fit it in a SxS space. Scale it down or clip it if not.
-    int w = min(surface.width, defaultBackendMaxSurfaceSide);
-    int h = min(surface.height, defaultBackendMaxSurfaceSide);
+    // The pixels that are needed. A negative size means that the area is flipped.
+    auto areaWidth = area.size.x < 0.0f ? -area.size.x : area.size.x;
+    auto areaHeight = area.size.y < 0.0f ? -area.size.y : area.size.y;
+    auto x = cast(int) floor(area.position.x);
+    auto y = cast(int) floor(area.position.y);
+    auto w = cast(int) ceil(area.position.x + areaWidth) - x;
+    auto h = cast(int) ceil(area.position.y + areaHeight) - y;
+    if (w <= 0 || h <= 0) return;
+
+    auto isInside = x >= 0 && y >= 0 && x + w <= surface.width && y + h <= surface.height;
+    // NOTE: Smooth filtering also reads the pixels around the part, so it gets a border to avoid bleeding.
+    auto border = surface.filter == Filter.nearest ? 0 : 1;
+    if (isInside && w + border * 2 <= defaultBackendMaxSurfaceSide && h + border * 2 <= defaultBackendMaxSurfaceSide) {
+        _drawSurfaceWithAtlas(surface, IRect(x, y, w, h), area, target, origin, rotation, color);
+    } else {
+        _drawSurfaceWithOwnTexture(surface, area, target, origin, rotation, color);
+    }
+}
+
+// Only the needed part of the surface is uploaded to a shared texture.
+void _drawSurfaceWithAtlas(ref Surface surface, IRect part, Rect area, Rect target, Vec2 origin, float rotation, Rgba color) {
+    auto border = surface.filter == Filter.nearest ? 0 : 1;
+    auto block = IVec2(part.size.x + border * 2, part.size.y + border * 2);
     // Wrap to next row.
-    if (_backendState.surfaceCursor.x + w > defaultBackendMaxSurfaceSide) {
+    if (_backendState.surfaceCursor.x + block.x > defaultBackendMaxSurfaceSide) {
         _backendState.surfaceCursor.x = 0;
         _backendState.surfaceCursor.y += _backendState.surfaceRowHeight;
         _backendState.surfaceRowHeight = 0;
     }
     // Move to next texture slot if current one is full.
-    if (_backendState.surfaceCursor.y + h > defaultBackendMaxSurfaceSide) {
+    if (_backendState.surfaceCursor.y + block.y > defaultBackendMaxSurfaceSide) {
         _backendState.surfaceCursor.x = 0;
         _backendState.surfaceCursor.y = 0;
         _backendState.surfaceRowHeight = 0;
@@ -1493,36 +1594,110 @@ void drawSurface(ref Surface surface, Rect area, Rect target, Vec2 origin, float
         }
     }
 
-    // Update the filter and wrap if needed.
-    auto surfaceTextureBuffer = &_backendState.surfaceTextureBuffers[_backendState.surfaceCurrentSlot];
-    if (surfaceTextureBuffer.filter != surface.filter) {
-        rl.SetTextureFilter(surfaceTextureBuffer.data, toRl(surface.filter));
-        surfaceTextureBuffer.filter = surface.filter;
+    auto buffer = &_backendState.surfaceTextureBuffers[_backendState.surfaceCurrentSlot];
+    if (buffer.data.id == 0) {
+        *buffer = _loadSurfaceTexture(defaultBackendMaxSurfaceSide, defaultBackendMaxSurfaceSide);
+        if (buffer.data.id == 0) return;
     }
-    if (surfaceTextureBuffer.wrap != surface.wrap) {
-        rl.SetTextureWrap(surfaceTextureBuffer.data, toRl(surface.wrap));
-        surfaceTextureBuffer.wrap = surface.wrap;
+    if (buffer.filter != surface.filter || buffer.wrap != surface.wrap) {
+        // NOTE: Draws that are waiting would also get the new settings.
+        rl.rlDrawRenderBatchActive();
+        _setSurfaceTextureSettings(*buffer, surface.filter, surface.wrap);
     }
 
-    // Draw.
-    rl.UpdateTextureRec(surfaceTextureBuffer.data, rl.Rectangle(_backendState.surfaceCursor.x, _backendState.surfaceCursor.y, w, h), surface.pixels.ptr);
-    Rect sourceArea = area;
-    sourceArea.x += _backendState.surfaceCursor.x;
-    sourceArea.y += _backendState.surfaceCursor.y;
-    rl.DrawTexturePro(
-        surfaceTextureBuffer.data,
-        sourceArea,
-        target,
-        origin,
-        rotation,
-        color,
-    );
+    // Rows of full width are already next to each other. Other parts have to be copied first.
+    const(Rgba)* pixels = surface.pixels.ptr + cast(Sz) part.position.y * surface.width;
+    if (part.size.x != surface.width || border) {
+        auto count = cast(Sz) block.x * block.y;
+        if (count > _backendState.surfaceCopyCapacity) {
+            auto newBuffer = cast(Rgba*) rl.MemRealloc(_backendState.surfaceCopyBuffer, cast(uint) (count * Rgba.sizeof));
+            if (newBuffer == null) return;
+            _backendState.surfaceCopyBuffer = newBuffer;
+            _backendState.surfaceCopyCapacity = count;
+        }
+        foreach (row; 0 .. block.y) {
+            // The border repeats the pixels at the edges of the part.
+            auto sourceRow = min(max(row - border, 0), part.size.y - 1);
+            auto blockRow = _backendState.surfaceCopyBuffer + cast(Sz) row * block.x;
+            jokaMemcpy(blockRow + border, pixels + cast(Sz) sourceRow * surface.width + part.position.x, part.size.x * Rgba.sizeof);
+            if (border) {
+                blockRow[0] = blockRow[1];
+                blockRow[block.x - 1] = blockRow[block.x - 2];
+            }
+        }
+        pixels = _backendState.surfaceCopyBuffer;
+    }
+
+    auto cursor = _backendState.surfaceCursor;
+    rl.UpdateTextureRec(buffer.data, rl.Rectangle(cursor.x, cursor.y, block.x, block.y), pixels);
+    area.position.x += cursor.x + border - part.position.x;
+    area.position.y += cursor.y + border - part.position.y;
+    rl.DrawTexturePro(buffer.data, area, target, origin, rotation, color);
 
     // Update the cursor.
-    _backendState.surfaceCursor.x += w + 1;
-    if (h > _backendState.surfaceRowHeight) {
-        _backendState.surfaceRowHeight = h + 1;
+    _backendState.surfaceCursor.x += block.x + 1;
+    if (block.y + 1 > _backendState.surfaceRowHeight) {
+        _backendState.surfaceRowHeight = block.y + 1;
     }
+}
+
+// The whole surface is uploaded to a texture with the same size. Used for big surfaces and wrapping.
+void _drawSurfaceWithOwnTexture(ref Surface surface, Rect area, Rect target, Vec2 origin, float rotation, Rgba color) {
+    auto slot = _findSurfaceTextureSlot(surface.width, surface.height);
+    auto buffer = &_backendState.largeSurfaceTextures[slot];
+    if (buffer.data.id && (buffer.data.width != surface.width || buffer.data.height != surface.height)) {
+        rl.UnloadTexture(buffer.data);
+        *buffer = RlTexture();
+    }
+    if (buffer.data.id == 0) {
+        *buffer = _loadSurfaceTexture(surface.width, surface.height);
+        if (buffer.data.id == 0) return;
+    }
+    if (buffer.filter != surface.filter || buffer.wrap != surface.wrap) {
+        _setSurfaceTextureSettings(*buffer, surface.filter, surface.wrap);
+    }
+
+    _backendState.largeSurfaceIsUsed[slot] = true;
+    rl.UpdateTexture(buffer.data, surface.pixels.ptr);
+    rl.DrawTexturePro(buffer.data, area, target, origin, rotation, color);
+}
+
+// Returns a texture slot that is not waiting to be drawn. Prefers one with the same size.
+Sz _findSurfaceTextureSlot(int width, int height) {
+    foreach (i, ref buffer; _backendState.largeSurfaceTextures) {
+        if (!_backendState.largeSurfaceIsUsed[i] && buffer.data.id && buffer.data.width == width && buffer.data.height == height) return i;
+    }
+    foreach (i, ref buffer; _backendState.largeSurfaceTextures) {
+        if (buffer.data.id == 0) return i;
+    }
+    foreach (i, isUsed; _backendState.largeSurfaceIsUsed[]) {
+        if (!isUsed) return i;
+    }
+    rl.rlDrawRenderBatchActive();
+    _backendState.largeSurfaceIsUsed[] = false;
+    return _findSurfaceTextureSlot(width, height);
+}
+
+RlTexture _loadSurfaceTexture(int width, int height) {
+    auto result = RlTexture();
+    auto image = rl.Image();
+    image.data = rl.MemAlloc(cast(uint) (Rgba.sizeof * width * height));
+    if (image.data == null) return result;
+    image.width = width;
+    image.height = height;
+    image.mipmaps = 1;
+    image.format = rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+    result.data = rl.LoadTextureFromImage(image);
+    rl.MemFree(image.data);
+    if (result.data.id) _setSurfaceTextureSettings(result, Filter.init, Wrap.init);
+    return result;
+}
+
+void _setSurfaceTextureSettings(ref RlTexture texture, Filter filter, Wrap wrap) {
+    rl.SetTextureFilter(texture.data, toRl(filter));
+    rl.SetTextureWrap(texture.data, toRl(wrap));
+    texture.filter = filter;
+    texture.wrap = wrap;
 }
 
 void drawTexture(ResourceId id, Rect area, Rect target, Vec2 origin, float rotation, Rgba color) {

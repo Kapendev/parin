@@ -235,9 +235,11 @@ struct JuiceParticles {
     void confetti(Vec2 position, int count = 24, Rgba[] palette = null, float size = 1.0f, TextureId texture = TextureId(), Rect textureArea = Rect()) {
         alias Colors(Sz N) = StaticArray!(Rgba, N);
 
+        auto whiteColors = Colors!1(white);
+        auto rainbowColors = Colors!6(red, orange, yellow, green, blue, pink);
         Rgba[] colors = palette.length > 0
             ? palette
-            : texture.isValid ? Colors!1(white).items : Colors!6(red, orange, yellow, green, blue, pink).items;
+            : texture.isValid ? whiteColors.items : rainbowColors.items;
 
         foreach (i; 0 .. count) {
             auto color = colors[i % colors.length];

@@ -2123,7 +2123,7 @@ struct BoxMover {
                 } else if (direction.x < 0.0f) {
                     velocity.x = max(velocity.x + direction.x * acceleration, direction.x * speed);
                 }
-                if (velocity.x != direction.x * speed) {
+                if (velocity.x * direction.x <= 0.0f) {
                    velocity.x = lerp(velocity.x, 0.0f, decelerationFactor);
                 }
                 if (direction.y > 0.0f) {
@@ -2131,7 +2131,7 @@ struct BoxMover {
                 } else if (direction.y < 0.0f) {
                     velocity.y = max(velocity.y + direction.y * acceleration, direction.y * speed);
                 }
-                if (velocity.y != direction.y * speed) {
+                if (velocity.y * direction.y <= 0.0f) {
                    velocity.y = lerp(velocity.y, 0.0f, decelerationFactor);
                 }
             } else {
@@ -2141,11 +2141,11 @@ struct BoxMover {
         } else {
             if (isSmooth) {
                 if (direction.x > 0.0f) {
-                    velocity.x = min(velocity.x + acceleration, speed);
+                    velocity.x = min(velocity.x + direction.x * acceleration, direction.x * speed);
                 } else if (direction.x < 0.0f) {
-                    velocity.x = max(velocity.x - acceleration, -speed);
+                    velocity.x = max(velocity.x + direction.x * acceleration, direction.x * speed);
                 }
-                if (velocity.x != direction.x * speed) {
+                if (velocity.x * direction.x <= 0.0f) {
                    velocity.x = lerp(velocity.x, 0.0f, decelerationFactor);
                 }
             } else {

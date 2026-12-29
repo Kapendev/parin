@@ -975,6 +975,22 @@ TextureId loadTexture(const(ubyte)[] memory, IStr ext = ".png", IStr file = __FI
     return TextureId();
 }
 
+/// Loads a texture from a surface, with the filter and wrap modes of the surface.
+TextureId loadTexture(ref Surface surface, IStr file = __FILE__, Sz line = __LINE__) {
+    auto trap = Fault.none;
+    auto data = bk.loadTexture(surface).get(trap);
+    if (didLoadOrSaveSucceed(trap, fmt(defaultEngineLoadErrorMessage, file, line, "texture", "[SURFACE]"))) {
+        return TextureId(data);
+    }
+    return TextureId();
+}
+
+/// Uploads the pixels of the surface to the texture. Call it after changing the surface.
+/// Drawing a texture is faster than drawing a surface that does not change often.
+void updateTexture(TextureId texture, ref Surface surface) {
+    bk.updateTexture(texture.data, surface);
+}
+
 /// Loads a font file (TTF) with default filter and wrap modes.
 /// Uses the assets path unless the input starts with `/` or `\`, or `isUsingAssetsPath` is false.
 /// Path separators are normalized to the platform's native format.
@@ -2067,13 +2083,13 @@ void drawLine(float x1, float y1, float x2, float y2, Rgba color = white, float 
 }
 
 /// Draws the surface at the given position with the specified draw options.
-/// Note: Surfaces are uploaded to a GPU atlas every frame they are drawn.
+/// Note: Surfaces are uploaded to the GPU every time they are drawn.
 void drawSurface(ref Surface surface, Vec2 position, DrawOptions options = DrawOptions()) {
     drawSurfaceArea(surface, Rect(surface.size), position, options);
 }
 
 /// Draws a portion of the specified surface at the given position with the specified draw options.
-/// Note: Surfaces are uploaded to a GPU atlas every frame they are drawn.
+/// Note: Surfaces are uploaded to the GPU every time they are drawn.
 void drawSurfaceArea(ref Surface surface, Rect area, Vec2 position, DrawOptions options = DrawOptions()) {
     auto target = Rect(position, area.size * options.scale);
     auto origin = options.origin.isZero ? target.origin(options.hook) : options.origin;

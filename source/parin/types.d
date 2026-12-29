@@ -17,10 +17,6 @@ alias UpdateFunc = bool function(float dt); /// A function that is called every 
 alias CallFunc = void function();           /// A function that takes no arguments and returns nothing.
 alias ResourceId = GenIndex;                /// An identifier for a resource.
 
-/// An alias for the `Keyboard` enum. Prefer using the original enum for function parameters.
-deprecated("After serious voting time, this alias will be removed for the crime of being stupid.")
-alias Key = Keyboard;
-
 // People. Are a resource. Money on the table. PEOPLE! ARE! THE FOUNDATION! OF WHAT! WE! ARE! BUILDING HERE!
 version (WebAssembly) {
     enum defaultEngineResourceScaleDenominator = 2; /// The denominator used to scale down the default resource capacities. A value of 1 means no scaling.
@@ -246,6 +242,107 @@ struct Surface {
     void free(IStr file = __FILE__, Sz line = __LINE__) {
         if (isOwning) jokaFree(pixels.ptr);
         this = Surface();
+    }
+
+    /// Changes the size of the surface. Pixels keep their position and new pixels are blank.
+    /// The surface owns its pixels after this. Returns true on failure.
+    @trusted
+    bool resize(int newWidth, int newHeight, IStr file = __FILE__, Sz line = __LINE__) {
+        if (newWidth == width && newHeight == height) return false;
+        auto result = Surface(newWidth, newHeight, file, line);
+        if (newWidth > 0 && newHeight > 0 && result.pixels.ptr == null) return true;
+        result.filter = filter;
+        result.wrap = wrap;
+        result.blit(this, Rect(width, height), Vec2());
+        if (isOwning) jokaFree(pixels.ptr, 0, file, line);
+        this = result;
+        return false;
+    }
+
+    /// Fills a part of the surface with a single color.
+    void fillRect(Rect area, Rgba color) {
+        auto left = max(cast(int) floor(area.position.x), 0);
+        auto top = max(cast(int) floor(area.position.y), 0);
+        auto right = min(cast(int) floor(area.position.x + area.size.x), width);
+        auto bottom = min(cast(int) floor(area.position.y + area.size.y), height);
+        if (left >= right) return;
+        foreach (y; top .. bottom) pixels[y * width + left .. y * width + right] = color;
+    }
+
+    /// Draws a line with the given thickness.
+    void fillLine(Line area, Rgba color, float thickness = 9.0) {
+        if (thickness <= 0.0) return;
+        // Thick lines fill the pixels with a center that is inside the rectangle around the line.
+        if (thickness > 1.0) {
+            auto direction = area.b - area.a;
+            auto lengthSquared = direction.x * direction.x + direction.y * direction.y;
+            if (lengthSquared == 0.0) return;
+
+            auto length = sqrt(lengthSquared);
+            auto half = thickness * 0.5;
+            auto left = max(cast(int) floor(min(area.a.x, area.b.x) - half), 0);
+            auto top = max(cast(int) floor(min(area.a.y, area.b.y) - half), 0);
+            auto right = min(cast(int) ceil(max(area.a.x, area.b.x) + half), width);
+            auto bottom = min(cast(int) ceil(max(area.a.y, area.b.y) + half), height);
+            foreach (y; top .. bottom) {
+                foreach (x; left .. right) {
+                    auto offset = Vec2(x + 0.5, y + 0.5) - area.a;
+                    auto along = offset.x * direction.x + offset.y * direction.y;
+                    auto side = (offset.x * direction.y - offset.y * direction.x) / length;
+                    if (along >= 0.0 && along <= lengthSquared && side >= -half && side < half) pixels[y * width + x] = color;
+                }
+            }
+            return;
+        }
+
+        auto startX = cast(int) floor(area.a.x);
+        auto startY = cast(int) floor(area.a.y);
+        auto distanceX = cast(long) floor(area.b.x) - startX;
+        auto distanceY = cast(long) floor(area.b.y) - startY;
+        auto isWide = (distanceX < 0 ? -distanceX : distanceX) >= (distanceY < 0 ? -distanceY : distanceY);
+        // The long side gets one pixel per step, so only the steps inside the surface are visited.
+        long start = isWide ? startX : startY;
+        long distance = isWide ? distanceX : distanceY;
+        auto slope = distance ? cast(double) (isWide ? distanceY : distanceX) / distance : 0.0;
+        auto first = max(min(start, start + distance), 0L);
+        auto last = min(max(start, start + distance), (isWide ? width : height) - 1L);
+        foreach (i; first .. last + 1) {
+            auto other = cast(long) floor64((isWide ? startY : startX) + (i - start) * slope + 0.5);
+            auto x = isWide ? i : other;
+            auto y = isWide ? other : i;
+            if (x >= 0 && y >= 0 && x < width && y < height) pixels[cast(Sz) (y * width + x)] = color;
+        }
+    }
+
+    /// Copies a surface onto this one. Fully transparent pixels are skipped.
+    void blit(Surface source, Vec2 position) {
+        blit(source, Rect(source.width, source.height), position);
+    }
+
+    /// Copies a part of a surface onto this one. Fully transparent pixels are skipped.
+    @trusted
+    void blit(Surface source, Rect area, Vec2 position) {
+        auto sourceX = cast(int) floor(area.position.x);
+        auto sourceY = cast(int) floor(area.position.y);
+        auto targetX = cast(int) floor(position.x);
+        auto targetY = cast(int) floor(position.y);
+        // The first and last column and row of the area that are inside both surfaces.
+        auto left = max(max(-sourceX, -targetX), 0);
+        auto top = max(max(-sourceY, -targetY), 0);
+        auto right = min(min(cast(int) floor(area.size.x), source.width - sourceX), width - targetX);
+        auto bottom = min(min(cast(int) floor(area.size.y), source.height - sourceY), height - targetY);
+        if (left >= right || top >= bottom) return;
+
+        // NOTE: Copying a surface onto itself has to start from the end when moving pixels forward.
+        auto isBackwards = pixels.ptr == source.pixels.ptr && (targetY > sourceY || (targetY == sourceY && targetX > sourceX));
+        foreach (j; 0 .. bottom - top) {
+            auto y = isBackwards ? bottom - 1 - j : top + j;
+            foreach (i; 0 .. right - left) {
+                auto x = isBackwards ? right - 1 - i : left + i;
+                auto pixel = source.pixels[(sourceY + y) * source.width + sourceX + x];
+                if (pixel.a) pixels[(targetY + y) * width + targetX + x] = pixel;
+            }
+        }
     }
 
     // @--
@@ -553,4 +650,121 @@ struct Task {
         }
         return false;
     }
+}
+
+// Surface test.
+unittest {
+    enum red = Rgba(255, 0, 0);
+    enum green = Rgba(0, 255, 0);
+
+    auto surface = Surface(8, 6);
+    static Sz count(ref Surface surface, Rgba color) {
+        Sz result;
+        foreach (pixel; surface.pixels) result += pixel == color;
+        return result;
+    }
+
+    surface.fillRect(Rect(2, 1, 3, 2), red);
+    assert(count(surface, red) == 6);
+    assert(surface.pixels[1 * 8 + 2] == red && surface.pixels[2 * 8 + 4] == red);
+    surface.fill(Rgba());
+    surface.fillRect(Rect(-2, -2, 100, 3), red);
+    assert(count(surface, red) == 8);
+    surface.fillRect(Rect(20, 0, 4, 4), green);
+    surface.fillRect(Rect(2, 2, -4, 4), green);
+    assert(count(surface, green) == 0);
+
+    surface.fill(Rgba());
+    surface.fillLine(Line(0, 0, 5, 5), red, 1);
+    assert(count(surface, red) == 6);
+    foreach (i; 0 .. 6) assert(surface.pixels[i * 8 + i] == red);
+    surface.fill(Rgba());
+    surface.fillLine(Line(7, 2, 0, 2), red, 1);
+    assert(count(surface, red) == 8);
+    surface.fill(Rgba());
+    surface.fillLine(Line(3, -4, 3, 40), red, 1);
+    assert(count(surface, red) == 6);
+    surface.fill(Rgba());
+    surface.fillLine(Line(1, 1, 1, 1), red, 1);
+    assert(count(surface, red) == 1);
+
+    surface.fill(Rgba());
+    surface.fillLine(Line(0, 3, 8, 3), red, 2);
+    assert(count(surface, red) == 16);
+    assert(surface.pixels[2 * 8] == red && surface.pixels[3 * 8 + 7] == red);
+    surface.fill(Rgba());
+    surface.fillLine(Line(4, 1, 4, 5), red, 3);
+    assert(count(surface, red) == 12);
+    surface.fill(Rgba());
+    surface.fillLine(Line(-10, 3, 20, 3), red);
+    assert(count(surface, red) == 48);
+    surface.fill(Rgba());
+    surface.fillLine(Line(0, 0, 8, 6), red, 2);
+    assert(surface.pixels[0] == red && surface.pixels[$ - 1] == red);
+    assert(surface.pixels[7] != red && surface.pixels[5 * 8] != red);
+    surface.fill(Rgba());
+    surface.fillLine(Line(2, 2, 2, 2), red, 4);
+    surface.fillLine(Line(0, 0, 8, 6), red, 0);
+    assert(count(surface, red) == 0);
+
+    auto source = Surface(2, 2);
+    source.pixels[0] = red;
+    source.pixels[3] = green;
+    surface.fill(Rgba(1, 2, 3));
+    surface.blit(source, Vec2(1, 1));
+    assert(surface.pixels[1 * 8 + 1] == red && surface.pixels[2 * 8 + 2] == green);
+    assert(count(surface, Rgba(1, 2, 3)) == 46);
+    surface.fill(Rgba());
+    surface.blit(source, Vec2(-1, -1));
+    assert(count(surface, green) == 1 && surface.pixels[0] == green);
+    surface.fill(Rgba());
+    surface.blit(source, Vec2(7, 5));
+    assert(count(surface, red) == 1 && surface.pixels[$ - 1] == red);
+    surface.fill(Rgba());
+    surface.blit(source, Rect(1, 1, 5, 5), Vec2(3, 3));
+    assert(count(surface, green) == 1 && surface.pixels[3 * 8 + 3] == green);
+    surface.blit(source, Vec2(100, 100));
+    surface.blit(Surface(), Vec2());
+    assert(count(surface, green) == 1 && count(surface, red) == 0);
+
+    surface.fill(Rgba());
+    surface.fillLine(Line(0, 0, 1_000_000_000, 0), red, 1);
+    assert(count(surface, red) == 8);
+    surface.fill(Rgba());
+    surface.fillLine(Line(-1_000_000_000, -1_000_000_000, 1_000_000_000, 1_000_000_000), red, 1);
+    assert(count(surface, red) == 6 && surface.pixels[5 * 8 + 5] == red);
+    surface.fill(Rgba());
+    surface.fillLine(Line(5, 5, 0, 0), red, 1);
+    assert(count(surface, red) == 6);
+
+    // Onto itself.
+    surface.fill(Rgba());
+    surface.fillRect(Rect(0, 0, 2, 1), red);
+    surface.pixels[2] = green;
+    surface.blit(surface, Rect(0, 0, 3, 1), Vec2(1, 0));
+    assert(surface.pixels[1] == red && surface.pixels[2] == red && surface.pixels[3] == green);
+
+    surface.fill(Rgba());
+    surface.pixels[1 * 8 + 2] = red;
+    surface.filter = Filter.linear;
+    assert(!surface.resize(12, 9));
+    assert(surface.width == 12 && surface.height == 9 && surface.length == 108);
+    assert(surface.filter == Filter.linear);
+    assert(surface.pixels[1 * 12 + 2] == red && count(surface, red) == 1 && count(surface, Rgba()) == 107);
+    assert(!surface.resize(3, 2));
+    assert(surface.pixels[1 * 3 + 2] == red && surface.length == 6);
+    assert(!surface.resize(0, 0));
+    assert(surface.length == 0 && surface.width == 0 && surface.filter == Filter.linear);
+    assert(!surface.resize(2, 2));
+    assert(surface.isOwning && count(surface, Rgba()) == 4);
+
+    // A surface that does not own its pixels leaves them as they are.
+    Rgba[4] buffer = red;
+    auto borrowed = Surface(buffer[], 2, 2);
+    assert(!borrowed.resize(3, 3));
+    assert(borrowed.isOwning && borrowed.pixels.ptr != buffer.ptr && buffer[0] == red);
+
+    borrowed.free();
+    source.free();
+    surface.free();
 }

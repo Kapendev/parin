@@ -69,6 +69,12 @@ Maybe!ResourceId loadTexture(const(ubyte)[] memory, IStr ext = ".png") {
     return Maybe!ResourceId();
 }
 
+Maybe!ResourceId loadTexture(ref Surface surface) {
+    return Maybe!ResourceId();
+}
+
+void updateTexture(ResourceId id, ref Surface surface) {}
+
 Maybe!ResourceId loadFont(IStr path, int size, int runeSpacing, int lineSpacing, IStr32 runes) {
     return Maybe!ResourceId();
 }

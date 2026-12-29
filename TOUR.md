@@ -218,7 +218,6 @@ struct InputBinding {
 ```
 
 Below are examples showing how to to move text.
-Note: `Key` is an alias for `Keyboard`.
 
 - Using the mouse:
 
@@ -235,8 +234,8 @@ Note: `Key` is an alias for `Keyboard`.
     auto position = Vec2(8);
 
     bool update(float dt) {
-        position.x += Key.right.isDown - Key.left.isDown;
-        position.y += Key.down.isDown - Key.up.isDown;
+        position.x += Keyboard.right.isDown - Keyboard.left.isDown;
+        position.y += Keyboard.down.isDown - Keyboard.up.isDown;
         drawText("Text", position);
         return false;
     }
@@ -306,10 +305,10 @@ void drawLine(Vec2 a, Vec2 b, Rgba color = white, float thickness = 9.0f);
 void drawLine(float x1, float y1, float x2, float y2, Rgba color = white, float thickness = 9.0f);
 
 /// Draws the surface at the given position with the specified draw options.
-/// Note: Surfaces are uploaded to a GPU atlas every frame they are drawn.
+/// Note: Surfaces are uploaded to the GPU every time they are drawn.
 void drawSurface(ref Surface surface, Vec2 position, DrawOptions options = DrawOptions());
 /// Draws a portion of the specified surface at the given position with the specified draw options.
-/// Note: Surfaces are uploaded to a GPU atlas every frame they are drawn.
+/// Note: Surfaces are uploaded to the GPU every time they are drawn.
 void drawSurfaceArea(ref Surface surface, Rect area, Vec2 position, DrawOptions options = DrawOptions());
 
 /// Draws the texture at the given position with the specified draw options.
@@ -499,6 +498,10 @@ Surface loadSurface(const(ubyte)[] memory, IStr ext = ".png");
 TextureId loadTexture(IStr path);
 /// Loads a texture file (PNG) from memory with default filter and wrap modes.
 TextureId loadTexture(const(ubyte)[] memory, IStr ext = ".png");
+/// Loads a texture from a surface, with the filter and wrap modes of the surface.
+TextureId loadTexture(ref Surface surface);
+/// Uploads the pixels of the surface to the texture. Call it after changing the surface.
+void updateTexture(TextureId texture, ref Surface surface);
 
 /// Loads a font file (TTF) with default filter and wrap modes.
 FontId loadFont(IStr path, int size, int runeSpacing = -1, int lineSpacing = -1, IStr32 runes = "");
