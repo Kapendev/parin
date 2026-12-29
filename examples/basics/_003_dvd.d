@@ -10,8 +10,8 @@ void ready() {
 }
 
 bool update(float dt) {
-    if (dvd.x < 0.0f || dvd.x > resolution.x - dvd.w) dvdDirection.x *= -1;
-    if (dvd.y < 0.0f || dvd.y > resolution.y - dvd.h) dvdDirection.y *= -1;
+    if (dvd.x < 0.0 || dvd.x > resolution.x - dvd.w) dvdDirection.x *= -1;
+    if (dvd.y < 0.0 || dvd.y > resolution.y - dvd.h) dvdDirection.y *= -1;
     dvd.position += dvdDirection;
     drawText("DVD", dvd.position);
     return false;

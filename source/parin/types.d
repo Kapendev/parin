@@ -535,7 +535,7 @@ struct Task {
     float interval = 0.0f; /// The interval of the task, in seconds.
     float time = 0.0f;     /// The current time of the task.
     UpdateFunc func;       /// The callback function of the task.
-    byte count;            /// Number of times the task will run, with -1 indicating it runs forever.
+    int count;             /// Number of times the task will run, with -1 indicating it runs forever.
 
     /// Updates the task, similar to the main update function.
     @trusted
@@ -553,11 +553,4 @@ struct Task {
         }
         return false;
     }
-}
-
-/// Returns the opposite flip value.
-/// The opposite of every flip value except none is none.
-/// The fallback value is returned if the flip value is none.
-Flip oppositeFlip(Flip flip, Flip fallback) {
-    return flip == fallback ? Flip.none : fallback;
 }

@@ -89,10 +89,6 @@ Maybe!ResourceId loadSound(IStr path, float volume, float pitch, bool canRepeat,
     return Maybe!ResourceId();
 }
 
-bool isBackendNull() {
-    return _backendState != null;
-}
-
 void freeAllTextures(bool canSkipFirst) {}
 
 void freeAllFonts(bool canSkipFirst, bool canSkipSecond /* LOL */) {}

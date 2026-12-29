@@ -854,7 +854,7 @@ struct MuContext {
                     buf[buflen] = '\0';
                 } else if (keyDown & MuKeyFlag.alt && buflen > 0) {
                     /* skip empty space */
-                    while (buf[buflen - 1] == ' ') { buflen -= 1; }
+                    while (buflen > 0 && buf[buflen - 1] == ' ') { buflen -= 1; }
                     while (buflen > 0) {
                         /* skip utf-8 continuation bytes */
                         while ((buf[--buflen] & 0xc0) == 0x80 && buflen > 0) {}

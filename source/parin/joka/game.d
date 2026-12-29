@@ -71,6 +71,9 @@ alias Palette(Sz N)    = StaticArray!(Rgba, N);
 /// A generic color palette of hexadecimal numbers.
 alias HexPalette(Sz N) = uint[N];
 
+/// The default tile id for empty tiles.
+enum defaultEmptyTileId = ushort.max;
+/// The default story stack capacity.
 enum defaultStoryFixedListCapacity = 16;
 
 enum blank   = Rgba();              /// #00000000
@@ -202,7 +205,7 @@ unittest {
 struct Tile {
     short width;   /// The width of the tile.
     short height;  /// The height of the tile.
-    short id;      /// The atlas id of the tile.
+    ushort id;     /// The atlas id of the tile.
     Flip flip;     /// A value representing flipping orientations.
     byte idOffset; /// An offset added to the id when sampling the atlas.
     Vec2 position; /// The position of the tile.
@@ -211,7 +214,7 @@ struct Tile {
     @safe nothrow @nogc:
 
     /// Constructs a tile with the given size, id, and position.
-    this(short width, short height, short id, Vec2 position = Vec2()) {
+    this(short width, short height, ushort id, Vec2 position = Vec2()) {
         this.width = width;
         this.height = height;
         this.id = id;
@@ -219,7 +222,7 @@ struct Tile {
     }
 
     /// Constructs a tile with the given size, id, and position components.
-    this(short width, short height, short id, float x, float y) {
+    this(short width, short height, ushort id, float x, float y) {
         this(width, height, id, Vec2(x, y));
     }
 
@@ -268,7 +271,7 @@ struct Tile {
 
         /// Returns true if the tile has a valid id.
         bool hasId() {
-            return id + idOffset >= 0;
+            return id != defaultEmptyTileId && id + idOffset >= 0;
         }
 
         /// Returns true if the tile has a non-zero size.
@@ -278,7 +281,7 @@ struct Tile {
 
         /// Returns true if the tile has a valid id and a non-zero size.
         bool hasIdAndSize() {
-            return (id + idOffset >= 0) && (width != 0 && height != 0);
+            return hasId && hasSize;
         }
 
         /// Returns true if the tile area intersects with the given rectangle.
@@ -333,9 +336,8 @@ struct GTileMap(Sz N) {
     short tileWidth;        /// The width of each tile in pixels.
     short tileHeight;       /// The height of each tile in pixels.
     Vec2 position;          /// The world position of the top-left corner of the map.
-    short emptyTileId = -1; /// The tile id used for empty tiles.
 
-    alias TileMapLayerData = FixedList!(short, maxLayerCapacity);            /// The tile map layer data.
+    alias TileMapLayerData = FixedList!(ushort, maxLayerCapacity);           /// The tile map layer data.
     alias TileMapLayer     = Grid!(TileMapLayerData.Item, TileMapLayerData); /// The tile map layer.
     alias TileMapLayers    = List!TileMapLayer;                              /// The tile map layers.
 
@@ -361,37 +363,37 @@ struct GTileMap(Sz N) {
     pragma(inline, true) {
         /// Returns a reference to the tile id at the given row, column, and layer.
         @trusted
-        ref short opIndex(Sz row, Sz col, Sz layerId = 0) {
+        ref ushort opIndex(Sz row, Sz col, Sz layerId = 0) {
             if (!has(row, col)) assert(0, "Tile `[{}, {}]` does not exist.".fmt(row, col));
             return layers[layerId][row, col];
         }
 
         /// Returns a reference to the tile id at the given grid position and layer.
-        ref short opIndex(IVec2 position, Sz layerId = 0) {
+        ref ushort opIndex(IVec2 position, Sz layerId = 0) {
             return opIndex(position.y, position.x, layerId);
         }
 
         /// Sets the tile id at the given row, column, and layer.
         @trusted
-        void opIndexAssign(short rhs, Sz row, Sz col, Sz layerId = 0) {
+        void opIndexAssign(ushort rhs, Sz row, Sz col, Sz layerId = 0) {
             if (!has(row, col)) assert(0, "Tile `[{}, {}]` does not exist.".fmt(row, col));
             layers[layerId][row, col] = rhs;
         }
 
         /// Sets the tile id at the given grid position and layer.
-        void opIndexAssign(short rhs, IVec2 position, Sz layerId = 0) {
+        void opIndexAssign(ushort rhs, IVec2 position, Sz layerId = 0) {
             return opIndexAssign(rhs, position.y, position.x, layerId);
         }
 
         /// Applies a compound assignment operator to the tile id at the given row, column, and layer.
         @trusted
-        void opIndexOpAssign(IStr op)(short rhs, Sz row, Sz col, Sz layerId = 0) {
+        void opIndexOpAssign(IStr op)(ushort rhs, Sz row, Sz col, Sz layerId = 0) {
             if (!has(row, col)) assert(0, "Tile `[{}, {}]` does not exist.".fmt(row, col));
             mixin("layers[layerId][row, col]", op, "= rhs;");
         }
 
         /// Applies a compound assignment operator to the tile id at the given grid position and layer.
-        void opIndexOpAssign(IStr op)(short rhs, IVec2 position, Sz layerId = 0) {
+        void opIndexOpAssign(IStr op)(ushort rhs, IVec2 position, Sz layerId = 0) {
             return opIndexOpAssign!(op)(rhs, position.y, position.x, layerId);
         }
 
@@ -486,16 +488,16 @@ struct GTileMap(Sz N) {
     /// Parses a CSV string into the specified layer, using the given tile size.
     /// Returns a fault if the CSV is empty, contains invalid values, or exceeds the hard layer bounds.
     /// If `isMinZero` is true, tile ids are decremented by one to convert from 1-based to 0-based indexing.
-    /// Sets `emptyTileId` to -1, because empty tiles are -1 in both cases.
+    /// Negative values are empty tiles.
     Fault parseCsv(IStr csv, short newTileWidth, short newTileHeight, Sz layerId = 0, bool isMinZero = false, IStr file = __FILE__, Sz line = __LINE__) {
         if (csv.length == 0) return Fault.invalid;
-        emptyTileId = -1;
         bool canResizeHard = layerId >= layers.length;
         while (layerId >= layers.length) {
             if (layers.appendBlank(file, line)) break;
             layers[$ - 1].clear();
         }
         if (canResizeHard) resizeHard(maxLayerRowColCount, maxLayerRowColCount, file, line);
+        clear(layerId);
         resize(0, 0);
         resizeTileSize(newTileWidth, newTileHeight);
         auto view = csv;
@@ -508,7 +510,12 @@ struct GTileMap(Sz N) {
                 colCount += 1;
                 auto tile = csvLine.skipValue(',').toSigned();
                 if (tile.isNone || colCount > hardColCount) return Fault.invalid;
-                layers[layerId][rowCount - 1, colCount - 1] = cast(short) (tile.xx - isMinZero);
+                auto id = tile.xx;
+                // NOTE: Remove the Tiled flip flags.
+                if (isMinZero && id > 0) id &= 0x0FFFFFFF;
+                id -= isMinZero;
+                if (id >= defaultEmptyTileId) return Fault.invalid;
+                layers[layerId][rowCount - 1, colCount - 1] = id < 0 ? defaultEmptyTileId : cast(ushort) id;
             }
         }
         return Fault.none;
@@ -578,7 +585,30 @@ struct GTileMap(Sz N) {
         }
         rowCount = min(maxLayerRowColCount, newHardRowCount);
         colCount = min(maxLayerRowColCount, newHardColCount);
-        foreach (ref layer; layers) layer.resizeBlank(rowCount, colCount, file, line);
+        foreach (ref layer; layers) _resizeLayer(layer, rowCount, colCount, file, line);
+    }
+
+    @trusted
+    void _resizeLayer(ref TileMapLayer layer, Sz newRowCount, Sz newColCount, IStr file, Sz line) {
+        auto oldColCount = layer.colCount;
+        auto keptRowCount = min(layer.rowCount, newRowCount);
+        auto keptColCount = min(oldColCount, newColCount);
+        if (newColCount < oldColCount) {
+            foreach (row; 0 .. keptRowCount) {
+                foreach (col; 0 .. keptColCount) layer.ptr[row * newColCount + col] = layer.ptr[row * oldColCount + col];
+            }
+        }
+        if (layer.resizeBlank(newRowCount, newColCount, file, line)) return;
+        if (newColCount > oldColCount) {
+            foreach_reverse (row; 0 .. keptRowCount) {
+                foreach_reverse (col; 0 .. keptColCount) layer.ptr[row * newColCount + col] = layer.ptr[row * oldColCount + col];
+            }
+        }
+        foreach (row; 0 .. newRowCount) {
+            foreach (col; 0 .. newColCount) {
+                if (row >= keptRowCount || col >= keptColCount) layer.ptr[row * newColCount + col] = defaultEmptyTileId;
+            }
+        }
     }
 
     /// Frees all layers and associated memory.
@@ -604,12 +634,12 @@ struct GTileMap(Sz N) {
 
     /// Fills all layers with the empty tile id.
     void clear() {
-        foreach (ref layer; layers) layer.fill(emptyTileId);
+        foreach (ref layer; layers) layer.fill(defaultEmptyTileId);
     }
 
     /// Fills the specified layer with the empty tile id.
     void clear(Sz layerId) {
-        layers[layerId].fill(emptyTileId);
+        layers[layerId].fill(defaultEmptyTileId);
     }
 
     /// Marks all layers as ignored for leak detection purposes.
@@ -759,21 +789,21 @@ struct GAstar(Sz N) {
     /// Writes the path to `buffer` (without the start cell, ending at the target cell) and returns the written part.
     /// If `buffer` is smaller than the path, only the first steps of the path are written.
     /// Returns an empty slice when there is no path, when start and target are the same, or when the grid is too big.
-    IVec2[] find(const(short)[] data, Sz colCount, Sz startRow, Sz startCol, Sz targetRow, Sz targetCol, IVec2[] buffer, short empty = -1) {
+    IVec2[] find(const(ushort)[] data, Sz colCount, Sz startRow, Sz startCol, Sz targetRow, Sz targetCol, IVec2[] buffer, ushort empty = defaultEmptyTileId) {
         if (colCount == 0) return buffer[0 .. 0];
         return _findWithStride(data, colCount, data.length / colCount, colCount, startRow, startCol, targetRow, targetCol, buffer, empty);
     }
 
     /// Finds the shortest path from the start cell to the target cell. Positions use x as the column and y as the row.
-    IVec2[] find(const(short)[] data, Sz colCount, IVec2 start, IVec2 target, IVec2[] buffer, short empty = -1) {
+    IVec2[] find(const(ushort)[] data, Sz colCount, IVec2 start, IVec2 target, IVec2[] buffer, ushort empty = defaultEmptyTileId) {
         return find(data, colCount, start.y, start.x, target.y, target.x, buffer, empty);
     }
 
     /// Finds the shortest path from the start cell to the target cell on the active area of a tile map layer.
-    /// Tiles equal to the `emptyTileId` of the map can be entered.
+    /// Tiles equal to `defaultEmptyTileId` can be entered.
     IVec2[] find(Sz M)(ref GTileMap!M map, Sz startRow, Sz startCol, Sz targetRow, Sz targetCol, IVec2[] buffer, Sz layerId = 0) {
         if (layerId >= map.layers.length) return buffer[0 .. 0];
-        return _findWithStride(map.layers[layerId][], map.layers[layerId].colCount, map.rowCount, map.colCount, startRow, startCol, targetRow, targetCol, buffer, map.emptyTileId);
+        return _findWithStride(map.layers[layerId][], map.layers[layerId].colCount, map.rowCount, map.colCount, startRow, startCol, targetRow, targetCol, buffer, defaultEmptyTileId);
     }
 
     /// Finds the shortest path from the start cell to the target cell on the active area of a tile map layer.
@@ -782,7 +812,7 @@ struct GAstar(Sz N) {
         return find(map, start.y, start.x, target.y, target.x, buffer, layerId);
     }
 
-    IVec2[] _findWithStride(const(short)[] data, Sz stride, Sz rowCount, Sz colCount, Sz startRow, Sz startCol, Sz targetRow, Sz targetCol, IVec2[] buffer, short empty) {
+    IVec2[] _findWithStride(const(ushort)[] data, Sz stride, Sz rowCount, Sz colCount, Sz startRow, Sz startCol, Sz targetRow, Sz targetCol, IVec2[] buffer, ushort empty) {
         if (rowCount * colCount > maxCapacity || rowCount > data.length / max(stride, 1) || colCount > stride) return buffer[0 .. 0];
         if (startRow >= rowCount || startCol >= colCount || targetRow >= rowCount || targetCol >= colCount) return buffer[0 .. 0];
         if (data[targetRow * stride + targetCol] != empty) return buffer[0 .. 0];

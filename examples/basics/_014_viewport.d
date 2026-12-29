@@ -22,7 +22,7 @@ bool update(float dt) {
     }
     // Draw the viewport and other things inside the window.
     drawViewport(viewport, resolution * 0.5, DrawOptions(Hook.center));
-    drawText("Move the mouse inside the box and resize the window.", Vec2(12), DrawOptions(Vec2(3)));
+    drawText("Move the mouse.", Vec2(12), DrawOptions(Vec2(3)));
     return false;
 }
 

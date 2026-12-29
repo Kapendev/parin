@@ -119,7 +119,7 @@ void updateWindow(alias updateWindowLoop)() {
 
         em.emscripten_set_main_loop(&loopWebFunc, 0, true);
     } else {
-        while (true) if (isWindowCloseButtonPressed || updateWindowLoop) break;
+        while (true) if (updateWindowLoop) break;
     }
 }
 
@@ -337,10 +337,6 @@ Maybe!ResourceId loadSound(IStr path, float volume, float pitch, bool canRepeat,
             return Maybe!ResourceId(id);
         }
     }
-}
-
-bool isBackendNull() {
-    return _backendState != null;
 }
 
 void freeAllTextures(bool canSkipFirst) {
@@ -852,6 +848,8 @@ void beginDroppedPaths() {
 }
 
 void endDroppedPaths() {
+    // NOTE: Raylib owns the paths, so they can't be kept.
+    _backendState.droppedPaths.clear();
     if (rl.IsFileDropped()) {
         // NOTE: LoadDroppedFiles just returns a global variable.
         rl.UnloadDroppedFiles(rl.LoadDroppedFiles());
@@ -886,8 +884,8 @@ bool isFullscreen() {
 
 void setIsFullscreen(bool value) {
     version (Emscripten) {} else {
-        if (_backendState.windowIsChanging) return;
-        if (value && !isFullscreen) {
+        if (_backendState.windowIsChanging || value == isFullscreen) return;
+        if (value) {
             _backendState.windowPreviousWindowWidth = rl.GetScreenWidth();
             _backendState.windowPreviousWindowHeight = rl.GetScreenHeight();
             rl.SetWindowPosition(0, 0);
@@ -1823,9 +1821,9 @@ pragma(inline, true) {
             case up: return rl.GAMEPAD_BUTTON_LEFT_FACE_UP;
             case down: return rl.GAMEPAD_BUTTON_LEFT_FACE_DOWN;
             case y: return rl.GAMEPAD_BUTTON_RIGHT_FACE_UP;
-            case x: return rl.GAMEPAD_BUTTON_RIGHT_FACE_RIGHT;
+            case x: return rl.GAMEPAD_BUTTON_RIGHT_FACE_LEFT;
             case a: return rl.GAMEPAD_BUTTON_RIGHT_FACE_DOWN;
-            case b: return rl.GAMEPAD_BUTTON_RIGHT_FACE_LEFT;
+            case b: return rl.GAMEPAD_BUTTON_RIGHT_FACE_RIGHT;
             case lt: return rl.GAMEPAD_BUTTON_LEFT_TRIGGER_2;
             case lb: return rl.GAMEPAD_BUTTON_LEFT_TRIGGER_1;
             case lsb: return rl.GAMEPAD_BUTTON_LEFT_THUMB;

@@ -762,7 +762,7 @@ void updateWindow(UpdateFunc updateFunc, CallFunc readyFunc = null, CallFunc fin
             foreach (id; _engineState.tasks.ids) {
                 if (_engineState.tasks[id].update(deltaTime)) cancelTask(id);
             }
-            result = _engineState.updateFunc(deltaTime);
+            result = bk.isWindowCloseButtonPressed || _engineState.updateFunc(deltaTime);
             if (_engineState.debugModeKey.isPressed) toggleIsDebugMode();
             _engineState.debugModeEnteringFrameState = isDebugMode && !_engineState.debugModePreviousState;
             _engineState.debugModeExitingFrameState = !isDebugMode && _engineState.debugModePreviousState;
@@ -914,12 +914,12 @@ BStr prepareTempText(Sz capacity = defaultEngineLoadOrSaveTextCapacity, IStr fil
 /// Set `count` to limit how many times it runs. Use -1 to run indefinitely.
 /// If `canCallNow` is true, the task runs immediately.
 EngineTaskId repeatTask(UpdateFunc func, float interval, int count = -1, bool canCallNow = false) {
-    return _engineState.tasks.push(Task(interval, canCallNow ? interval : 0, func, cast(byte) count));
+    return _engineState.tasks.push(Task(interval, canCallNow ? interval : 0, func, count));
 }
 
 /// Cancels a scheduled task by its ID.
 void cancelTask(EngineTaskId id) {
-    if (id.value == 0) return;
+    if (id.value == 0 || !_engineState.tasks.has(id)) return;
     _engineState.tasks.remove(id);
 }
 
@@ -1774,7 +1774,10 @@ void freeAllResourceIds() {
 
 /// Clears all engine tasks.
 void clearAllEngineTasks() {
-    _engineState.tasks.clear();
+    // NOTE: The first task is a placeholder.
+    foreach (id; _engineState.tasks.ids) {
+        if (id.value != 0) _engineState.tasks.remove(id);
+    }
 }
 
 /// Returns the current mouse position on the window.
@@ -2567,8 +2570,10 @@ void drawTile(TextureId texture, Tile tile, DrawOptions options = DrawOptions())
         return;
     }
 
-    if (!tile.hasSize) return;
-    drawTextureArea(texture, texture.width ? tile.textureArea(texture.width / tile.width) : Rect(tile.size), tile.position, tempOptions);
+    if (!tile.hasSize || !tile.hasId) return;
+    auto textureColCount = texture.width / tile.width;
+    if (textureColCount <= 0) return;
+    drawTextureArea(texture, tile.textureArea(textureColCount), tile.position, tempOptions);
 }
 
 /// Draws a tile map with a texture. The view area controls what is visible.
@@ -2587,6 +2592,7 @@ void drawTileMap(Sz N)(TextureId texture, ref GTileMap!N map, Rect viewArea = Re
     auto topLeftPoint = viewArea.topLeftPoint;
     auto bottomRightPoint = viewArea.bottomRightPoint;
     auto textureColCount = texture.width / map.tileWidth;
+    if (textureColCount <= 0) return;
     auto textureArea = Rect(map.tileWidth, map.tileHeight);
     auto colRow1 = !hasAreaSize ? IVec2() : IVec2(
         cast(int) clamp((topLeftPoint.x - map.position.x) / map.tileWidth, 0, map.colCount - 1),
@@ -2600,7 +2606,7 @@ void drawTileMap(Sz N)(TextureId texture, ref GTileMap!N map, Rect viewArea = Re
         foreach (row; colRow1.y .. colRow2.y + 1) {
             foreach (col; colRow1.x .. colRow2.x + 1) {
                 auto id = layer[row, col];
-                if (id < 0) continue;
+                if (id == defaultEmptyTileId) continue;
                 textureArea.position.x = (id % textureColCount) * map.tileWidth;
                 textureArea.position.y = (id / textureColCount) * map.tileHeight;
                 drawTextureArea(
@@ -2670,7 +2676,7 @@ void drawSpriteStackLayer(TextureId texture, SpriteStack stack, uint layer, Rgba
 
 /// Draws a sprite stack as is, without any depth.
 void drawSpriteStack(TextureId texture, SpriteStack stack, Rgba layerColor = white, float layerScale = 1.0f) {
-    foreach (layer; 0 .. stack.layerCount) drawSpriteStackLayer(texture, stack, layer, white, layerScale);
+    foreach (layer; 0 .. stack.layerCount) drawSpriteStackLayer(texture, stack, layer, layerColor, layerScale);
 }
 
 /// Draws debug rectangles based on the given box world.

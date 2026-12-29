@@ -827,7 +827,7 @@ struct Tile {
     /// The height of the tile.
     short height;
     /// The atlas id of the tile.
-    short id;
+    ushort id;
     /// A value representing flipping orientations.
     Flip flip;
     /// An offset added to the id when sampling the atlas.
@@ -836,9 +836,9 @@ struct Tile {
     Vec2 position;
 
     /// Constructs a tile with the given size, id, and position.
-    this(short width, short height, short id, Vec2 position = Vec2());
+    this(short width, short height, ushort id, Vec2 position = Vec2());
     /// Constructs a tile with the given size, id, and position components.
-    this(short width, short height, short id, float x, float y);
+    this(short width, short height, ushort id, float x, float y);
 
     /// Returns a reference to the x component of the tile position.
     ref float x();
@@ -897,7 +897,7 @@ struct TileMap {
     Vec2 position;
 
     /// The tile map layer data.
-    alias TileMapLayerData = FixedList!(short, maxLayerCapacity);
+    alias TileMapLayerData = FixedList!(ushort, maxLayerCapacity);
     /// The tile map layer.
     alias TileMapLayer = Grid!(TileMapLayerData.Item, TileMapLayerData);
     /// The tile map layers.
@@ -916,13 +916,13 @@ struct TileMap {
     this(short tileWidth, short tileHeight);
 
     /// Returns a reference to the tile id at the given row, column, and layer.
-    ref short opIndex(Sz row, Sz col, Sz layerId = 0);
+    ref ushort opIndex(Sz row, Sz col, Sz layerId = 0);
     /// Returns a reference to the tile id at the given grid position and layer.
-    ref short opIndex(IVec2 position, Sz layerId = 0);
+    ref ushort opIndex(IVec2 position, Sz layerId = 0);
     /// Sets the tile id at the given row, column, and layer.
-    void opIndexAssign(short rhs, Sz row, Sz col, Sz layerId = 0);
+    void opIndexAssign(ushort rhs, Sz row, Sz col, Sz layerId = 0);
     /// Sets the tile id at the given grid position and layer.
-    void opIndexAssign(short rhs, IVec2 position, Sz layerId = 0);
+    void opIndexAssign(ushort rhs, IVec2 position, Sz layerId = 0);
     /// Applies a compound assignment operator to the tile id at the given row, column, and layer.
     void opIndexOpAssign(IStr op)(T rhs, Sz row, Sz col, Sz layerId = 0);
     /// Applies a compound assignment operator to the tile id at the given grid position and layer.

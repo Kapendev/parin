@@ -19,10 +19,10 @@ void ready() {
 bool update(float dt) {
     if (Keyboard.f11.isPressed) toggleIsFullscreen();
     // Find where to start drawing so the portraits end up in the middle of the screen.
-    auto gap = 24.0f;
+    auto gap = 24.0;
     auto width = -gap;
     foreach (height; heights) width += linearPortrait.width * height / linearPortrait.height + gap;
-    auto x = (resolution.x - width) * 0.5f;
+    auto x = (resolution.x - width) * 0.5;
     // Draw both textures at the same sizes, lined up at the bottom of each row.
     // The difference is clear at the small ones.
     drawText("Linear", Vec2(x, 8));

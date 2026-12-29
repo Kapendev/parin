@@ -295,8 +295,7 @@ struct ArgTokenRange {
     // @--
     @safe nothrow @nogc:
 
-    @trusted
-    this(const(IStr)[] args...) {
+    this(const(IStr)[] args) {
         this.args = args;
     }
 
@@ -324,8 +323,9 @@ struct ArgTokenRange {
 }
 
 /// Returns a command-line argument token range.
+/// The range does not copy `args`.
 @safe nothrow @nogc
-ArgTokenRange argTokens(const(IStr)[] args...) {
+ArgTokenRange argTokens(const(IStr)[] args) {
     return ArgTokenRange(args);
 }
 
@@ -584,7 +584,8 @@ unittest {
 
 // Arg test.
 unittest {
-    foreach (token; argTokens("b", "-c", "--d")) {
+    IStr[3] args1 = ["b", "-c", "--d"];
+    foreach (token; argTokens(args1[])) {
         with (ArgType) final switch (token.type) {
             case singleItem: assert(token.name == "b"); break;
             case shortOption: assert(token.name == "c"); break;
@@ -592,7 +593,8 @@ unittest {
         }
     }
 
-    foreach (token; argTokens("b=2", "-c=3", "--d=4")) {
+    IStr[3] args2 = ["b=2", "-c=3", "--d=4"];
+    foreach (token; argTokens(args2[])) {
         with (ArgType) final switch (token.type) {
             case singleItem:
                 assert(token.name == "b");
@@ -612,7 +614,8 @@ unittest {
 
 // Arg value test.
 unittest {
-    foreach (token; argTokens("--define=a=b")) {
+    IStr[1] args = ["--define=a=b"];
+    foreach (token; argTokens(args[])) {
         assert(token.type == ArgType.longOption);
         assert(token.name == "define");
         assert(token.value == "a=b");

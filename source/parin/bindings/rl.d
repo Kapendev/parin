@@ -21,7 +21,6 @@ alias Rectangle = joka.Rect;
 alias Texture2D = Texture;
 alias TextureCubemap = Texture;
 alias RenderTexture2D = RenderTexture;
-alias Camera = Camera3D;
 
 // Callbacks to hook some internal functions
 // WARNING: These callbacks are intended for advance users
@@ -77,7 +76,6 @@ alias MouseButton = int;
 alias MouseCursor = int;
 alias GamepadButton = int;
 alias GamepadAxis = int;
-alias MaterialMapIndex = int;
 alias ShaderLocationIndex = int;
 alias ShaderUniformDataType = int;
 alias ShaderAttributeDataType = int;
@@ -86,8 +84,6 @@ alias TextureFilter = int;
 alias TextureWrap = int;
 alias BlendMode = int;
 alias Gesture = int;
-alias CameraMode = int;
-alias CameraProjection = int;
 alias NPatchLayout = int;
 alias FontType = int;
 
@@ -288,9 +284,9 @@ enum : GamepadButton {
     GAMEPAD_BUTTON_LEFT_FACE_DOWN = 3,   /// Gamepad left DPAD down button
     GAMEPAD_BUTTON_LEFT_FACE_LEFT = 4,   /// Gamepad left DPAD left button
     GAMEPAD_BUTTON_RIGHT_FACE_UP = 5,    /// Gamepad right button up (i.e. PS3: Triangle, Xbox: Y)
-    GAMEPAD_BUTTON_RIGHT_FACE_RIGHT = 6, /// Gamepad right button right (i.e. PS3: Square, Xbox: X)
+    GAMEPAD_BUTTON_RIGHT_FACE_RIGHT = 6, /// Gamepad right button right (i.e. PS3: Circle, Xbox: B)
     GAMEPAD_BUTTON_RIGHT_FACE_DOWN = 7,  /// Gamepad right button down (i.e. PS3: Cross, Xbox: A)
-    GAMEPAD_BUTTON_RIGHT_FACE_LEFT = 8,  /// Gamepad right button left (i.e. PS3: Circle, Xbox: B)
+    GAMEPAD_BUTTON_RIGHT_FACE_LEFT = 8,  /// Gamepad right button left (i.e. PS3: Square, Xbox: X)
     GAMEPAD_BUTTON_LEFT_TRIGGER_1 = 9,   /// Gamepad top/back trigger left (first), it could be a trailing button
     GAMEPAD_BUTTON_LEFT_TRIGGER_2 = 10,  /// Gamepad top/back trigger left (second), it could be a trailing button
     GAMEPAD_BUTTON_RIGHT_TRIGGER_1 = 11, /// Gamepad top/back trigger right (one), it could be a trailing button
@@ -311,26 +307,6 @@ enum : GamepadAxis {
     GAMEPAD_AXIS_LEFT_TRIGGER = 4, /// Gamepad back trigger left, pressure level: [1..-1]
     GAMEPAD_AXIS_RIGHT_TRIGGER = 5 /// Gamepad back trigger right, pressure level: [1..-1]
 }
-
-/// Material map index
-enum : MaterialMapIndex {
-    MATERIAL_MAP_ALBEDO = 0,     /// Albedo material (same as: MATERIAL_MAP_DIFFUSE)
-    MATERIAL_MAP_METALNESS = 1,  /// Metalness material (same as: MATERIAL_MAP_SPECULAR)
-    MATERIAL_MAP_NORMAL = 2,     /// Normal material
-    MATERIAL_MAP_ROUGHNESS = 3,  /// Roughness material
-    MATERIAL_MAP_OCCLUSION = 4,  /// Ambient occlusion material
-    MATERIAL_MAP_EMISSION = 5,   /// Emission material
-    MATERIAL_MAP_HEIGHT = 6,     /// Heightmap material
-    MATERIAL_MAP_CUBEMAP = 7,    /// Cubemap material
-    MATERIAL_MAP_IRRADIANCE = 8, /// Irradiance material
-    MATERIAL_MAP_PREFILTER = 9,  /// Prefilter material
-    MATERIAL_MAP_BRDF = 10       /// Brdf material
-}
-
-/// Alias `MATERIAL_MAP_METALNESS`
-enum MATERIAL_MAP_DIFFUSE = MATERIAL_MAP_ALBEDO;
-/// Alias `MATERIAL_MAP_METALNESS`.
-enum MATERIAL_MAP_SPECULAR = MATERIAL_MAP_METALNESS;
 
 /// Shader location index
 enum : ShaderLocationIndex {
@@ -478,21 +454,6 @@ enum : Gesture {
     GESTURE_PINCH_OUT = 512   /// Pinch out gesture
 }
 
-/// Camera system modes
-enum : CameraMode {
-    CAMERA_CUSTOM = 0,       /// Custom camera
-    CAMERA_FREE = 1,         /// Free camera
-    CAMERA_ORBITAL = 2,      /// Orbital camera
-    CAMERA_FIRST_PERSON = 3, /// First person camera
-    CAMERA_THIRD_PERSON = 4  /// Third person camera
-}
-
-/// Camera projection
-enum : CameraProjection {
-    CAMERA_PERSPECTIVE = 0, /// Perspective projection
-    CAMERA_ORTHOGRAPHIC = 1 /// Orthographic projection
-}
-
 /// N-patch layout
 enum : NPatchLayout {
     NPATCH_NINE_PATCH = 0,            /// Npatch layout: 3x3 tiles
@@ -574,15 +535,6 @@ struct Font {
     GlyphInfo* glyphs; /// Glyphs info data
 }
 
-/// Camera, defines position/orientation in 3d space
-struct Camera3D {
-    Vector3 position;  /// Camera position
-    Vector3 target;    /// Camera target it looks-at
-    Vector3 up;        /// Camera up vector (rotation over its axis)
-    float fovy = 0.0f; /// Camera field-of-view aperture in Y (degrees) in perspective, used as near plane width in orthographic
-    int projection;    /// Camera projection: CAMERA_PERSPECTIVE or CAMERA_ORTHOGRAPHIC
-}
-
 /// Camera2D, defines position/orientation in 2d space
 struct Camera2D {
     Vector2 offset;        /// Camera offset (displacement from target)
@@ -591,108 +543,10 @@ struct Camera2D {
     float zoom = 1.0f;     /// Camera zoom (scaling), should be 1.0f by default
 }
 
-/// Mesh, vertex data and vao/vbo
-struct Mesh {
-    int vertexCount;   /// Number of vertices stored in arrays
-    int triangleCount; /// Number of triangles stored (indexed or not)
-
-    // Vertex attributes data
-    float* vertices;   /// Vertex position (XYZ - 3 components per vertex) (shader-location = 0)
-    float* texcoords;  /// Vertex texture coordinates (UV - 2 components per vertex) (shader-location = 1)
-    float* texcoords2; /// Vertex texture second coordinates (UV - 2 components per vertex) (shader-location = 5)
-    float* normals;    /// Vertex normals (XYZ - 3 components per vertex) (shader-location = 2)
-    float* tangents;   /// Vertex tangents (XYZW - 4 components per vertex) (shader-location = 4)
-    ubyte* colors;     /// Vertex colors (RGBA - 4 components per vertex) (shader-location = 3)
-    ushort* indices;   /// Vertex indices (in case vertex data comes indexed)
-
-    // Animation vertex data
-    float* animVertices; /// Animated vertex positions (after bones transformations)
-    float* animNormals;  /// Animated normals (after bones transformations)
-    ubyte* boneIds;      /// Vertex bone ids, max 255 bone ids, up to 4 bones influence by vertex (skinning)
-    float* boneWeights;  /// Vertex bone weight, up to 4 bones influence by vertex (skinning)
-
-    // OpenGL identifiers
-    uint vaoId;  /// OpenGL Vertex Array Object id
-    uint* vboId; /// OpenGL Vertex Buffer Objects id (default vertex data)
-}
-
 /// Shader
 struct Shader {
     uint id;   /// Shader program id
     int* locs; /// Shader locations array (RL_MAX_SHADER_LOCATIONS)
-}
-
-/// MaterialMap
-struct MaterialMap {
-    Texture2D texture;  /// Material map texture
-    Color color;        /// Material map color
-    float value = 0.0f; /// Material map value
-}
-
-/// Material, includes shader and maps
-struct Material {
-    Shader shader;     /// Material shader
-    MaterialMap* maps; /// Material maps array (MAX_MATERIAL_MAPS)
-
-    float[4] params = [0.0f, 0.0f, 0.0f, 0.0f]; /// Material generic parameters (if required)
-}
-
-/// Transform, vertex transformation data
-struct Transform {
-    Vector3 translation; /// Translation
-    Quaternion rotation; /// Rotation
-    Vector3 scale;       /// Scale
-}
-
-/// Bone, skeletal animation bone
-struct BoneInfo {
-    char[32] name; /// Bone name
-    int parent;    /// Bone parent
-}
-
-/// Model, meshes, materials and animation data
-struct Model {
-    Matrix transform; /// Local transform matrix
-
-    int meshCount;       /// Number of meshes
-    int materialCount;   /// Number of materials
-    Mesh* meshes;        /// Meshes array
-    Material* materials; /// Materials array
-    int* meshMaterial;   /// Mesh material number
-
-    // Animation data
-    int boneCount;       /// Number of bones
-    BoneInfo* bones;     /// Bones information (skeleton)
-    Transform* bindPose; /// Bones base transformation (pose)
-}
-
-/// ModelAnimation
-struct ModelAnimation {
-    int boneCount;          /// Number of bones
-    int frameCount;         /// Number of animation frames
-    BoneInfo* bones;        /// Bones information (skeleton)
-    Transform** framePoses; /// Poses array by frame
-    char[32] name;          /// Animation name
-}
-
-/// Ray, ray for raycasting
-struct Ray {
-    Vector3 position;  /// Ray position (origin)
-    Vector3 direction; /// Ray direction
-}
-
-/// RayCollision, ray hit information
-struct RayCollision {
-    bool hit;              /// Did the ray hit something?
-    float distance = 0.0f; /// Distance to the nearest hit
-    Vector3 point;         /// Point of the nearest hit
-    Vector3 normal;        /// Surface normal of hit
-}
-
-/// BoundingBox
-struct BoundingBox {
-    Vector3 min; /// Minimum vertex box-corner
-    Vector3 max; /// Maximum vertex box-corner
 }
 
 /// Wave, audio wave data
@@ -733,34 +587,6 @@ struct Music {
 
     int ctxType;   /// Type of music context (audio filetype)
     void* ctxData; /// Audio context data, depends on type
-}
-
-/// VrDeviceInfo, Head-Mounted-Display device parameters
-struct VrDeviceInfo {
-    int hResolution;                     /// Horizontal resolution in pixels
-    int vResolution;                     /// Vertical resolution in pixels
-    float hScreenSize = 0.0f;            /// Horizontal size in meters
-    float vScreenSize = 0.0f;            /// Vertical size in meters
-    float vScreenCenter = 0.0f;          /// Screen center in meters
-    float eyeToScreenDistance = 0.0f;    /// Distance between eye and display in meters
-    float lensSeparationDistance = 0.0f; /// Lens separation distance in meters
-    float interpupillaryDistance = 0.0f; /// IPD (distance between pupils) in meters
-
-    float[4] lensDistortionValues = [0.0f, 0.0f, 0.0f, 0.0f]; /// Lens distortion constant parameters
-    float[4] chromaAbCorrection = [0.0f, 0.0f, 0.0f, 0.0f]; /// Chromatic aberration correction parameters
-}
-
-/// VrStereoConfig, VR stereo rendering configuration for simulator
-struct VrStereoConfig {
-    Matrix[2] projection; /// VR projection matrices (per eye)
-    Matrix[2] viewOffset; /// VR view offset matrices (per eye)
-
-    float[2] leftLensCenter = [0.0f, 0.0f];    /// VR left lens center
-    float[2] rightLensCenter = [0.0f, 0.0f];   /// VR right lens center
-    float[2] leftScreenCenter = [0.0f, 0.0f];  /// VR left screen center
-    float[2] rightScreenCenter = [0.0f, 0.0f]; /// VR right screen center
-    float[2] scale = [0.0f, 0.0f];             /// VR distortion scale
-    float[2] scaleIn = [0.0f, 0.0f];           /// VR distortion scale in
 }
 
 /// File path list
@@ -859,8 +685,6 @@ void BeginDrawing (); // Setup canvas (framebuffer) to start drawing
 void EndDrawing (); // End canvas drawing and swap buffers (double buffering)
 void BeginMode2D (Camera2D camera); // Begin 2D mode with custom camera (2D)
 void EndMode2D (); // Ends 2D mode with custom camera
-void BeginMode3D (Camera3D camera); // Begin 3D mode with custom camera (3D)
-void EndMode3D (); // Ends 3D mode and returns to default 2D orthographic mode
 void BeginTextureMode (RenderTexture2D target); // Begin drawing to render texture
 void EndTextureMode (); // Ends drawing to render texture
 void BeginShaderMode (Shader shader); // Begin custom shader drawing
@@ -869,17 +693,10 @@ void BeginBlendMode (BlendMode mode); // Begin blending mode (alpha, additive, m
 void EndBlendMode (); // End blending mode (reset to default: alpha blending)
 void BeginScissorMode (int x, int y, int width, int height); // Begin scissor mode (define screen area for following drawing)
 void EndScissorMode (); // End scissor mode
-void BeginVrStereoMode (VrStereoConfig config); // Begin stereo rendering (requires VR simulator)
-void EndVrStereoMode (); // End stereo rendering (requires VR simulator)
-
-// VR stereo config functions for VR simulator
-VrStereoConfig LoadVrStereoConfig (VrDeviceInfo device); // Load VR stereo config for VR simulator device parameters
-void UnloadVrStereoConfig (VrStereoConfig config); // Unload VR stereo config
 
 // Shader management functions
 Shader LoadShader (const(char)* vsFileName, const(char)* fsFileName); // Load shader from files and bind default locations
 Shader LoadShaderFromMemory (const(char)* vsCode, const(char)* fsCode); // Load shader from code strings and bind default locations
-bool IsShaderReady (Shader shader); // Check if a shader is ready
 int GetShaderLocation (Shader shader, const(char)* uniformName); // Get shader uniform location
 int GetShaderLocationAttrib (Shader shader, const(char)* attribName); // Get shader attribute location
 void SetShaderValue (Shader shader, int locIndex, const(void)* value, int uniformType); // Set shader uniform value
@@ -889,12 +706,8 @@ void SetShaderValueTexture (Shader shader, int locIndex, Texture2D texture); // 
 void UnloadShader (Shader shader); // Unload shader from GPU memory (VRAM)
 
 // Screen-space-related functions
-Ray GetMouseRay (Vector2 mousePosition, Camera camera); // Get a ray trace from mouse position
-Matrix GetCameraMatrix (Camera camera); // Get camera transform matrix (view matrix)
 Matrix GetCameraMatrix2D (Camera2D camera); // Get camera 2d transform matrix
-Vector2 GetWorldToScreen (Vector3 position, Camera camera); // Get the screen space position for a 3d world space position
 Vector2 GetScreenToWorld2D (Vector2 position, Camera2D camera); // Get the world space position for a 2d camera screen space position
-Vector2 GetWorldToScreenEx (Vector3 position, Camera camera, int width, int height); // Get size position for a 3d world space position
 Vector2 GetWorldToScreen2D (Vector2 position, Camera2D camera); // Get the screen space position for a 2d camera world space position
 
 // Timing-related functions
@@ -1043,12 +856,6 @@ Vector2 GetGesturePinchVector (); // Get gesture pinch delta
 float GetGesturePinchAngle (); // Get gesture pinch angle
 
 //------------------------------------------------------------------------------------
-// Camera System Functions (Module: rcamera)
-//------------------------------------------------------------------------------------
-void UpdateCamera (Camera* camera, int mode); // Update camera position for selected mode
-void UpdateCameraPro (Camera* camera, Vector3 movement, Vector3 rotation, float zoom); // Update camera movement/rotation
-
-//------------------------------------------------------------------------------------
 // Basic Shapes Drawing Functions (Module: shapes)
 //------------------------------------------------------------------------------------
 // Set texture and rectangle to be used on shapes drawing
@@ -1131,12 +938,10 @@ Rectangle GetCollisionRec (Rectangle rec1, Rectangle rec2); // Get collision rec
 // Image loading functions
 Image LoadImage (const(char)* fileName); // Load image from file into CPU memory (RAM)
 Image LoadImageRaw (const(char)* fileName, int width, int height, int format, int headerSize); // Load image from RAW file data
-Image LoadImageSvg (const(char)* fileNameOrString, int width, int height); // Load image from SVG file data or string with specified size
 Image LoadImageAnim (const(char)* fileName, int* frames); // Load image sequence from file (frames appended to image.data)
 Image LoadImageFromMemory (const(char)* fileType, const(ubyte)* fileData, int dataSize); // Load image from memory buffer, fileType refers to extension: i.e. '.png'
 Image LoadImageFromTexture (Texture2D texture); // Load image from GPU texture data
 Image LoadImageFromScreen (); // Load image from screen buffer and (screenshot)
-bool IsImageReady (Image image); // Check if an image is ready
 void UnloadImage (Image image); // Unload image from CPU memory (RAM)
 bool ExportImage (Image image, const(char)* fileName); // Export image data to file, returns true on success
 ubyte* ExportImageToMemory (Image image, const(char)* fileType, int* fileSize); // Export image to memory buffer
@@ -1212,9 +1017,7 @@ Texture2D LoadTexture (const(char)* fileName); // Load texture from file into GP
 Texture2D LoadTextureFromImage (Image image); // Load texture from image data
 TextureCubemap LoadTextureCubemap (Image image, int layout); // Load cubemap from image, multiple image cubemap layouts supported
 RenderTexture2D LoadRenderTexture (int width, int height); // Load texture for rendering (framebuffer)
-bool IsTextureReady (Texture2D texture); // Check if a texture is ready
 void UnloadTexture (Texture2D texture); // Unload texture from GPU memory (VRAM)
-bool IsRenderTextureReady (RenderTexture2D target); // Check if a render texture is ready
 void UnloadRenderTexture (RenderTexture2D target); // Unload render texture from GPU memory (VRAM)
 void UpdateTexture (Texture2D texture, const(void)* pixels); // Update GPU texture with new data
 void UpdateTextureRec (Texture2D texture, Rectangle rec, const(void)* pixels); // Update GPU texture rectangle with new data
@@ -1259,7 +1062,6 @@ Font LoadFont (const(char)* fileName); // Load font from file into GPU memory (V
 Font LoadFontEx (const(char)* fileName, int fontSize, int* codepoints, int codepointCount); // Load font from file with extended parameters, use NULL for codepoints and 0 for codepointCount to load the default character set
 Font LoadFontFromImage (Image image, Color key, int firstChar); // Load font from Image (XNA style)
 Font LoadFontFromMemory (const(char)* fileType, const(ubyte)* fileData, int dataSize, int fontSize, int* codepoints, int codepointCount); // Load font from memory buffer, fileType refers to extension: i.e. '.ttf'
-bool IsFontReady (Font font); // Check if a font is ready
 GlyphInfo* LoadFontData (const(ubyte)* fileData, int dataSize, int fontSize, int* codepoints, int codepointCount, int type); // Load font data for further use
 Image GenImageFontAtlas (const(GlyphInfo)* glyphs, Rectangle** glyphRecs, int glyphCount, int fontSize, int padding, int packMethod); // Generate image font atlas using chars info
 void UnloadFontData (GlyphInfo* glyphs, int glyphCount); // Unload font chars info data (RAM)
@@ -1310,102 +1112,6 @@ const(char)* TextToPascal (const(char)* text); // Get Pascal case notation versi
 int TextToInteger (const(char)* text); // Get integer value from text (negative values not supported)
 
 //------------------------------------------------------------------------------------
-// Basic 3d Shapes Drawing Functions (Module: models)
-//------------------------------------------------------------------------------------
-
-// Basic geometric 3D shapes drawing functions
-void DrawLine3D (Vector3 startPos, Vector3 endPos, Color color); // Draw a line in 3D world space
-void DrawPoint3D (Vector3 position, Color color); // Draw a point in 3D space, actually a small line
-void DrawCircle3D (Vector3 center, float radius, Vector3 rotationAxis, float rotationAngle, Color color); // Draw a circle in 3D world space
-void DrawTriangle3D (Vector3 v1, Vector3 v2, Vector3 v3, Color color); // Draw a color-filled triangle (vertex in counter-clockwise order!)
-void DrawTriangleStrip3D (Vector3* points, int pointCount, Color color); // Draw a triangle strip defined by points
-void DrawCube (Vector3 position, float width, float height, float length, Color color); // Draw cube
-void DrawCubeV (Vector3 position, Vector3 size, Color color); // Draw cube (Vector version)
-void DrawCubeWires (Vector3 position, float width, float height, float length, Color color); // Draw cube wires
-void DrawCubeWiresV (Vector3 position, Vector3 size, Color color); // Draw cube wires (Vector version)
-void DrawSphere (Vector3 centerPos, float radius, Color color); // Draw sphere
-void DrawSphereEx (Vector3 centerPos, float radius, int rings, int slices, Color color); // Draw sphere with extended parameters
-void DrawSphereWires (Vector3 centerPos, float radius, int rings, int slices, Color color); // Draw sphere wires
-void DrawCylinder (Vector3 position, float radiusTop, float radiusBottom, float height, int slices, Color color); // Draw a cylinder/cone
-void DrawCylinderEx (Vector3 startPos, Vector3 endPos, float startRadius, float endRadius, int sides, Color color); // Draw a cylinder with base at startPos and top at endPos
-void DrawCylinderWires (Vector3 position, float radiusTop, float radiusBottom, float height, int slices, Color color); // Draw a cylinder/cone wires
-void DrawCylinderWiresEx (Vector3 startPos, Vector3 endPos, float startRadius, float endRadius, int sides, Color color); // Draw a cylinder wires with base at startPos and top at endPos
-void DrawCapsule (Vector3 startPos, Vector3 endPos, float radius, int slices, int rings, Color color); // Draw a capsule with the center of its sphere caps at startPos and endPos
-void DrawCapsuleWires (Vector3 startPos, Vector3 endPos, float radius, int slices, int rings, Color color); // Draw capsule wireframe with the center of its sphere caps at startPos and endPos
-void DrawPlane (Vector3 centerPos, Vector2 size, Color color); // Draw a plane XZ
-void DrawRay (Ray ray, Color color); // Draw a ray line
-void DrawGrid (int slices, float spacing); // Draw a grid (centered at (0, 0, 0))
-
-//------------------------------------------------------------------------------------
-// Model 3d Loading and Drawing Functions (Module: models)
-//------------------------------------------------------------------------------------
-
-// Model management functions
-Model LoadModel (const(char)* fileName); // Load model from files (meshes and materials)
-Model LoadModelFromMesh (Mesh mesh); // Load model from generated mesh (default material)
-bool IsModelReady (Model model); // Check if a model is ready
-void UnloadModel (Model model); // Unload model (including meshes) from memory (RAM and/or VRAM)
-BoundingBox GetModelBoundingBox (Model model); // Compute model bounding box limits (considers all meshes)
-
-// Model drawing functions
-void DrawModel (Model model, Vector3 position, float scale, Color tint); // Draw a model (with texture if set)
-void DrawModelEx (Model model, Vector3 position, Vector3 rotationAxis, float rotationAngle, Vector3 scale, Color tint); // Draw a model with extended parameters
-void DrawModelWires (Model model, Vector3 position, float scale, Color tint); // Draw a model wires (with texture if set)
-void DrawModelWiresEx (Model model, Vector3 position, Vector3 rotationAxis, float rotationAngle, Vector3 scale, Color tint); // Draw a model wires (with texture if set) with extended parameters
-void DrawBoundingBox (BoundingBox box, Color color); // Draw bounding box (wires)
-void DrawBillboard (Camera camera, Texture2D texture, Vector3 position, float size, Color tint); // Draw a billboard texture
-void DrawBillboardRec (Camera camera, Texture2D texture, Rectangle source, Vector3 position, Vector2 size, Color tint); // Draw a billboard texture defined by source
-void DrawBillboardPro (Camera camera, Texture2D texture, Rectangle source, Vector3 position, Vector3 up, Vector2 size, Vector2 origin, float rotation, Color tint); // Draw a billboard texture defined by source and rotation
-
-// Mesh management functions
-void UploadMesh (Mesh* mesh, bool dynamic); // Upload mesh vertex data in GPU and provide VAO/VBO ids
-void UpdateMeshBuffer (Mesh mesh, int index, const(void)* data, int dataSize, int offset); // Update mesh vertex data in GPU for a specific buffer index
-void UnloadMesh (Mesh mesh); // Unload mesh data from CPU and GPU
-void DrawMesh (Mesh mesh, Material material, Matrix transform); // Draw a 3d mesh with material and transform
-void DrawMeshInstanced (Mesh mesh, Material material, const(Matrix)* transforms, int instances); // Draw multiple mesh instances with material and different transforms
-bool ExportMesh (Mesh mesh, const(char)* fileName); // Export mesh data to file, returns true on success
-BoundingBox GetMeshBoundingBox (Mesh mesh); // Compute mesh bounding box limits
-void GenMeshTangents (Mesh* mesh); // Compute mesh tangents
-
-// Mesh generation functions
-Mesh GenMeshPoly (int sides, float radius); // Generate polygonal mesh
-Mesh GenMeshPlane (float width, float length, int resX, int resZ); // Generate plane mesh (with subdivisions)
-Mesh GenMeshCube (float width, float height, float length); // Generate cuboid mesh
-Mesh GenMeshSphere (float radius, int rings, int slices); // Generate sphere mesh (standard sphere)
-Mesh GenMeshHemiSphere (float radius, int rings, int slices); // Generate half-sphere mesh (no bottom cap)
-Mesh GenMeshCylinder (float radius, float height, int slices); // Generate cylinder mesh
-Mesh GenMeshCone (float radius, float height, int slices); // Generate cone/pyramid mesh
-Mesh GenMeshTorus (float radius, float size, int radSeg, int sides); // Generate torus mesh
-Mesh GenMeshKnot (float radius, float size, int radSeg, int sides); // Generate trefoil knot mesh
-Mesh GenMeshHeightmap (Image heightmap, Vector3 size); // Generate heightmap mesh from image data
-Mesh GenMeshCubicmap (Image cubicmap, Vector3 cubeSize); // Generate cubes-based map mesh from image data
-
-// Material loading/unloading functions
-Material* LoadMaterials (const(char)* fileName, int* materialCount); // Load materials from model file
-Material LoadMaterialDefault (); // Load default material (Supports: DIFFUSE, SPECULAR, NORMAL maps)
-bool IsMaterialReady (Material material); // Check if a material is ready
-void UnloadMaterial (Material material); // Unload material from GPU memory (VRAM)
-void SetMaterialTexture (Material* material, int mapType, Texture2D texture); // Set texture for a material map type (MATERIAL_MAP_DIFFUSE, MATERIAL_MAP_SPECULAR...)
-void SetModelMeshMaterial (Model* model, int meshId, int materialId); // Set material for a mesh
-
-// Model animations loading/unloading functions
-ModelAnimation* LoadModelAnimations (const(char)* fileName, int* animCount); // Load model animations from file
-void UpdateModelAnimation (Model model, ModelAnimation anim, int frame); // Update model animation pose
-void UnloadModelAnimation (ModelAnimation anim); // Unload animation data
-void UnloadModelAnimations (ModelAnimation* animations, int animCount); // Unload animation array data
-bool IsModelAnimationValid (Model model, ModelAnimation anim); // Check model animation skeleton match
-
-// Collision detection functions
-bool CheckCollisionSpheres (Vector3 center1, float radius1, Vector3 center2, float radius2); // Check collision between two spheres
-bool CheckCollisionBoxes (BoundingBox box1, BoundingBox box2); // Check collision between two bounding boxes
-bool CheckCollisionBoxSphere (BoundingBox box, Vector3 center, float radius); // Check collision between box and sphere
-RayCollision GetRayCollisionSphere (Ray ray, Vector3 center, float radius); // Get collision info between ray and sphere
-RayCollision GetRayCollisionBox (Ray ray, BoundingBox box); // Get collision info between ray and box
-RayCollision GetRayCollisionMesh (Ray ray, Mesh mesh, Matrix transform); // Get collision info between ray and mesh
-RayCollision GetRayCollisionTriangle (Ray ray, Vector3 p1, Vector3 p2, Vector3 p3); // Get collision info between ray and triangle
-RayCollision GetRayCollisionQuad (Ray ray, Vector3 p1, Vector3 p2, Vector3 p3, Vector3 p4); // Get collision info between ray and quad
-
-//------------------------------------------------------------------------------------
 // Audio Loading and Playing Functions (Module: audio)
 //------------------------------------------------------------------------------------
 alias AudioCallback = void function (void* bufferData, uint frames);
@@ -1420,11 +1126,9 @@ float GetMasterVolume (); // Get master volume (listener)
 // Wave/Sound loading/unloading functions
 Wave LoadWave (const(char)* fileName); // Load wave data from file
 Wave LoadWaveFromMemory (const(char)* fileType, const(ubyte)* fileData, int dataSize); // Load wave from memory buffer, fileType refers to extension: i.e. '.wav'
-bool IsWaveReady (Wave wave); // Checks if wave data is ready
 Sound LoadSound (const(char)* fileName); // Load sound from file
 Sound LoadSoundFromWave (Wave wave); // Load sound from wave data
 Sound LoadSoundAlias (Sound source); // Create a new sound that shares the same sample data as the source sound, does not own the sound data
-bool IsSoundReady (Sound sound); // Checks if a sound is ready
 void UpdateSound (Sound sound, const(void)* data, int sampleCount); // Update sound buffer with new data
 void UnloadWave (Wave wave); // Unload wave data
 void UnloadSound (Sound sound); // Unload sound
@@ -1450,7 +1154,6 @@ void UnloadWaveSamples (float* samples); // Unload samples data loaded with Load
 // Music management functions
 Music LoadMusicStream (const(char)* fileName); // Load music stream from file
 Music LoadMusicStreamFromMemory (const(char)* fileType, const(ubyte)* data, int dataSize); // Load music stream from data
-bool IsMusicReady (Music music); // Checks if a music stream is ready
 void UnloadMusicStream (Music music); // Unload music stream
 void PlayMusicStream (Music music); // Start music playing
 bool IsMusicStreamPlaying (Music music); // Check if music is playing
@@ -1467,7 +1170,6 @@ float GetMusicTimePlayed (Music music); // Get current music time played (in sec
 
 // AudioStream management functions
 AudioStream LoadAudioStream (uint sampleRate, uint sampleSize, uint channels); // Load audio stream (to stream raw audio pcm data)
-bool IsAudioStreamReady (AudioStream stream); // Checks if an audio stream is ready
 void UnloadAudioStream (AudioStream stream); // Unload audio stream and free memory
 void UpdateAudioStream (AudioStream stream, const(void)* data, int frameCount); // Update audio stream buffers with data
 bool IsAudioStreamProcessed (AudioStream stream); // Check if any audio stream buffers requires refill
@@ -1592,47 +1294,6 @@ enum RL_BLEND_COLOR           = 0x8005; /// GL_BLEND_COLOR
 //----------------------------------------------------------------------------------
 // Types and Structures Definition
 //----------------------------------------------------------------------------------
-
-/// Dynamic vertex buffers (position + texcoords + colors + indices arrays)
-struct rlVertexBuffer {
-    int elementCount; /// Number of elements in the buffer (QUADS)
-    float* vertices;  /// Vertex position (XYZ - 3 components per vertex) (shader-location = 0)
-    float* texcoords; /// Vertex texture coordinates (UV - 2 components per vertex) (shader-location = 1)
-    ubyte* colors;    /// Vertex colors (RGBA - 4 components per vertex) (shader-location = 3)
-
-    uint* indices; /// Vertex indices (in case vertex data comes indexed) (6 indices per quad)
-
-    // Vertex indices (in case vertex data comes indexed) (6 indices per quad)
-    uint vaoId;    /// OpenGL Vertex Array Object id
-    uint[4] vboId; /// OpenGL Vertex Buffer Objects id (4 types of vertex data)
-}
-
-/// Draw call type
-/// used at this moment (vaoId, shaderId, matrices), raylib just forces a batch draw call if any
-/// of those state-change happens (this is done in core module)
-struct rlDrawCall {
-    int mode;            /// Drawing mode: LINES, TRIANGLES, QUADS
-    int vertexCount;     /// Number of vertex of the draw
-    int vertexAlignment; /// Number of vertex required for index alignment (LINES, TRIANGLES)
-
-    //unsigned int vaoId;    // Vertex array id to be used on the draw -> Using RLGL.currentBatch->vertexBuffer.vaoId
-    //unsigned int shaderId; // Shader id to be used on the draw -> Using RLGL.currentShaderId
-    uint textureId; /// Texture id to be used on the draw -> Use to create new draw call if changes
-
-    //Matrix projection; // Projection matrix for this draw -> Using RLGL.projection by default
-    //Matrix modelview;  // Modelview matrix for this draw -> Using RLGL.modelview by default
-}
-
-/// rlRenderBatch type
-struct rlRenderBatch {
-    int bufferCount;              /// Number of vertex buffers (multi-buffering support)
-    int currentBuffer;            /// Current buffer tracking in case of multi-buffering
-    rlVertexBuffer* vertexBuffer; /// Dynamic buffer(s) for vertex data
-
-    rlDrawCall* draws;         /// Draw calls array, depends on textureId
-    int drawCounter;           /// Draw calls counter
-    float currentDepth = 0.0f; /// Current depth value for next draw
-}
 
 /// OpenGL version
 enum {
@@ -1913,10 +1574,6 @@ int* rlGetShaderLocsDefault (); // Get default shader locations
 
 // Render batch management
 // but this render batch API is exposed in case of custom batches are required
-rlRenderBatch rlLoadRenderBatch (int numBuffers, int bufferElements); // Load a render batch system
-void rlUnloadRenderBatch (rlRenderBatch batch); // Unload render batch system
-void rlDrawRenderBatch (rlRenderBatch* batch); // Draw render batch data (Update->Draw->Reset)
-void rlSetRenderBatchActive (rlRenderBatch* batch); // Set the active render batch for rlgl (NULL for default internal)
 void rlDrawRenderBatchActive (); // Update and draw internal render batch
 bool rlCheckRenderBatchLimit (int vCount); // Check internal buffer overflow for a given number of vertex
 

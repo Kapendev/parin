@@ -7,8 +7,8 @@ auto map = TileMap();
 auto astar = Astar();
 auto player = IVec2(2, 5);
 auto target = IVec2(2, 5);
-auto wall = short(0);
-auto moveTime = 0.0f;
+auto wall = ushort(0);
+auto moveTime = 0.0;
 
 IVec2[256] buffer;
 
@@ -27,7 +27,7 @@ bool update(float dt) {
     auto cell = map.gridPointAt(mouse);
     if (map.has(cell)) {
         if (Mouse.left.isPressed) target = cell;
-        if (Mouse.right.isPressed && cell != player) map[cell] = (map[cell] == wall) ? map.emptyTileId : wall;
+        if (Mouse.right.isPressed && cell != player) map[cell] = (map[cell] == wall) ? defaultEmptyTileId : wall;
     }
     // Find the path and take one step along it every 0.1 seconds.
     auto path = astar.find(map, player, target, buffer);

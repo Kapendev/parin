@@ -160,13 +160,9 @@ struct WasmArena {
     void* malloc(size_t alignment, size_t size) {
         if (alignment == 0) alignment = defaultWarenaAlignment;
 
-        size_t alignedOffset = void;
-        if (offset == 0) {
-            auto ptr = cast(size_t) heapBasePtr;
-            alignedOffset = ((ptr + (alignment - 1)) & ~(alignment - 1)) - ptr;
-        } else {
-            alignedOffset = (offset + (alignment - 1)) & ~(alignment - 1);
-        }
+        // NOTE: Align the address, not the offset.
+        auto base = cast(size_t) heapBasePtr;
+        auto alignedOffset = ((base + offset + (alignment - 1)) & ~(alignment - 1)) - base;
 
         if (size > size_t.max - alignedOffset) return null; // NOTE: Avoids a wrap-around.
         if (alignedOffset + size > totalPageSize) {

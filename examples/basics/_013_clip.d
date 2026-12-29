@@ -11,7 +11,7 @@ bool update(float dt) {
         drawVec2(mouse, white, 90);
     }
     drawVec2(mouse, red, 45);
-    drawText("Move the mouse.", Vec2(8), DrawOptions(Vec2(2)));
+    drawText("Move the mouse.", Vec2(8));
     return false;
 }
 

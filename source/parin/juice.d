@@ -773,7 +773,7 @@ void drawJuiceParticle(ref JuiceParticle particle) {
     }
     final switch (particle.shape) {
         case JuiceParticleShape.square:
-            auto area = Rect(particle.position - size * 0.5f, size);
+            auto area = Rect(particle.position, size);
             drawRect(area, color, -1.0f, size * 0.5f, particle.rotation);
             break;
         case JuiceParticleShape.circle:

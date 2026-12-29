@@ -44,12 +44,12 @@ alias BitSet = GBitSet!BitSetCommonDataType;
 /// Joka's version ID. Search `PHP_VERSION_ID` on DuckDuckGo for more information about how it works.
 enum jokaVersionId = 0 * 10000 + 2 * 100 + 1;
 
-enum kilobyte = 1024;            /// The size of one kilobyte in bytes.
-enum megabyte = 1024 * kilobyte; /// The size of one megabyte in bytes.
-enum gigabyte = 1024 * megabyte; /// The size of one gigabyte in bytes.
-enum terabyte = 1024 * gigabyte; /// The size of one terabyte in bytes.
-enum petabyte = 1024 * terabyte; /// The size of one petabyte in bytes.
-enum exabyte  = 1024 * petabyte; /// The size of one exabyte in bytes.
+enum kilobyte = 1024UL;            /// The size of one kilobyte in bytes.
+enum megabyte = 1024UL * kilobyte; /// The size of one megabyte in bytes.
+enum gigabyte = 1024UL * megabyte; /// The size of one gigabyte in bytes.
+enum terabyte = 1024UL * gigabyte; /// The size of one terabyte in bytes.
+enum petabyte = 1024UL * terabyte; /// The size of one petabyte in bytes.
+enum exabyte  = 1024UL * petabyte; /// The size of one exabyte in bytes.
 
 /// A type representing error values.
 enum Fault : ubyte {
@@ -1321,35 +1321,37 @@ IStr toStr(T)(T value) {
             return T.stringof;
         } else {
             static char[512] buffer = void;
-            IStr temp = void;
+            Sz bufferLength = 0;
+
+            static void put(ref Sz bufferLength, const(char)[] str) {
+                auto count = str.length <= buffer.length - bufferLength ? str.length : buffer.length - bufferLength;
+                buffer[bufferLength .. bufferLength + count] = str[0 .. count];
+                bufferLength += count;
+            }
 
             static if (T.tupleof.length <= defaultAsciiToStrStructMemberCount) {
-                buffer[0] = '(';
-                Sz bufferLength = 1;
+                put(bufferLength, "(");
             } else {
-                buffer[0] = '(';
-                buffer[1] = '\n';
-                Sz bufferLength = 2;
+                put(bufferLength, "(\n");
             }
 
             static foreach (i, member; T.tupleof) {
-                static if (is(typeof(T.tupleof[i]) : IStr)) buffer[bufferLength++] = '"';
-                temp = value.tupleof[i].toStr();
-                copyChars(buffer[], temp, bufferLength);
-                bufferLength += temp.length;
-                static if (is(typeof(T.tupleof[i]) : IStr)) buffer[bufferLength++] = '"';
+                static if (is(typeof(T.tupleof[i]) : IStr)) put(bufferLength, "\"");
+                put(bufferLength, value.tupleof[i].toStr());
+                static if (is(typeof(T.tupleof[i]) : IStr)) put(bufferLength, "\"");
 
                 static if (T.tupleof.length <= defaultAsciiToStrStructMemberCount) {
-                    buffer[bufferLength++] = ' ';
+                    put(bufferLength, " ");
                 } else {
-                    buffer[bufferLength++] = '\n';
+                    put(bufferLength, "\n");
                 }
             }
 
             static if (T.tupleof.length <= defaultAsciiToStrStructMemberCount) {
                 buffer[bufferLength - 1] = ')';
             } else {
-                buffer[bufferLength++] = ')';
+                put(bufferLength, ")");
+                buffer[bufferLength - 1] = ')';
             }
 
             return buffer[0 .. bufferLength];

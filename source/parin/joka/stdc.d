@@ -18,15 +18,12 @@ version (OSX) {
     version = Darwin;
 }
 
-version (WebAssembly) {
-    alias CLong  = ptrdiff_t;
-    alias CULong = size_t;
-} else version (Windows) {
+version (Windows) {
     alias CLong  = int;
     alias CULong = uint;
 } else {
-    alias CLong  = long;
-    alias CULong = ulong;
+    alias CLong  = ptrdiff_t;
+    alias CULong = size_t;
 }
 
 extern(C) @system nothrow @nogc {

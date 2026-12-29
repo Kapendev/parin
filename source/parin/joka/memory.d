@@ -613,18 +613,18 @@ struct List(T) {
 
     @trusted
     bool append(const(T)[] args...) {
-        auto oldLength = length;
-        if (resizeBlank(length + args.length)) return true;
-        if (length != oldLength) jokaMemcpy(items.ptr + oldLength, args.ptr, args.length * T.sizeof);
-        return false;
+        return appendSource(__FILE__, __LINE__, args);
     }
 
     // NOTE: There is no good reason here for args having a default value, but I keep it for reference.
     @trusted
     bool appendSource(IStr file = __FILE__, Sz line = __LINE__, const(T)[] args = []...) {
         auto oldLength = length;
+        // NOTE: Resizing can move the list, so `args` has to be found again if it's a part of it.
+        auto isPart = args.ptr >= items.ptr && args.ptr < items.ptr + length;
+        Pd partStart = isPart ? args.ptr - items.ptr : 0;
         if (resizeBlank(length + args.length, file, line)) return true;
-        if (length != oldLength) jokaMemcpy(items.ptr + oldLength, args.ptr, args.length * T.sizeof);
+        if (length != oldLength) jokaMemcpy(items.ptr + oldLength, isPart ? items.ptr + partStart : args.ptr, args.length * T.sizeof);
         return false;
     }
 
@@ -643,6 +643,7 @@ struct List(T) {
     }
 
     void removeShift(Sz i) {
+        if (i >= length) return;
         foreach (j; i .. length - 1) items[j] = items[j + 1];
         items = items[0 .. $ - 1];
     }
@@ -861,6 +862,7 @@ struct BufferList(T) {
     }
 
     void removeShift(Sz i) {
+        if (i >= length) return;
         foreach (j; i .. items.length - 1) items[j] = items[j + 1];
         length -= 1;
     }
@@ -1027,6 +1029,7 @@ struct FixedList(T, Sz N) {
     }
 
     void removeShift(Sz i) {
+        if (i >= length) return;
         foreach (j; i .. items.length - 1) items[j] = items[j + 1];
         length -= 1;
     }
@@ -1569,6 +1572,7 @@ struct GBitList(T, D = List!T) if (__traits(isUnsigned, T)) {
     }
 
     void removeShift(Sz i) {
+        if (i >= length) return;
         foreach (j; i .. length - 1) {
             opIndexAssign(opIndex(j + 1), j);
         }
@@ -1803,13 +1807,9 @@ struct Arena {
     void* malloc(Sz alignment, Sz size, IStr file = __FILE__, Sz line = __LINE__) {
         if (alignment == 0) alignment = defaultJokaMemoryAlignment;
 
-        Sz alignedOffset = void;
-        if (offset == 0) {
-            auto ptr = cast(Sz) data;
-            alignedOffset = ((ptr + (alignment - 1)) & ~(alignment - 1)) - ptr;
-        } else {
-            alignedOffset = (offset + (alignment - 1)) & ~(alignment - 1);
-        }
+        // NOTE: Align the address, not the offset.
+        auto base = cast(Sz) data;
+        auto alignedOffset = ((base + offset + (alignment - 1)) & ~(alignment - 1)) - base;
         if (alignedOffset > capacity || size > capacity - alignedOffset) return null;
         previousOffset = offset;
         offset = alignedOffset + size;
@@ -2094,6 +2094,9 @@ struct GrowingArena {
 struct _ScopedArena(T) {
     T* _currentArena;
     Sz _currentArenaCheckpointOffset;
+    static if (is(T == GrowingArena)) {
+        Arena* _currentArenaCheckpointChunk;
+    }
 
     // @--
     @trusted nothrow:
@@ -2103,6 +2106,9 @@ struct _ScopedArena(T) {
         this._currentArena = &data;
         static if (is(T == Arena)) {
             this._currentArenaCheckpointOffset = data.offset;
+        } else static if (is(T == GrowingArena)) {
+            this._currentArenaCheckpointChunk = data.current;
+            if (data.current) this._currentArenaCheckpointOffset = data.current.offset;
         }
     }
 
@@ -2110,6 +2116,14 @@ struct _ScopedArena(T) {
     ~this() {
         static if (is(T == Arena)) {
             _currentArena.rollback(_currentArenaCheckpointOffset);
+        } else static if (is(T == GrowingArena)) {
+            if (_currentArenaCheckpointChunk == null) {
+                _currentArena.clear();
+                return;
+            }
+            _currentArenaCheckpointChunk.rollback(_currentArenaCheckpointOffset);
+            for (auto chunk = _currentArenaCheckpointChunk.next; chunk; chunk = chunk.next) chunk.clear();
+            _currentArena.current = _currentArenaCheckpointChunk;
         } else {
             _currentArena.clear();
         }
@@ -2201,14 +2215,6 @@ IStr genIndexErrorMessage(Sz value, Sz generation) {
 
     Sz findGridIndex(Sz row, Sz col, Sz colCount) {
         return colCount * row + col;
-    }
-
-    Sz findGridRow(Sz gridIndex, Sz colCount) {
-        return gridIndex % colCount;
-    }
-
-    Sz findGridCol(Sz gridIndex, Sz colCount) {
-        return gridIndex / colCount;
     }
 }
 
@@ -2391,7 +2397,6 @@ unittest {
     assert(findListCapacityFastAndAssumeOneAddedItemInLength(x2 + 2, x2) == x2);
 }
 
-// TODO: Write better tests.
 // List test.
 unittest {
     LStr text;
@@ -2440,9 +2445,63 @@ unittest {
     assert(text.fmtIntoList(false, "({}, {})", -69, -420) == "(-69, -420)");
 
     text.free();
+
+    List!int numbers;
+    int[3] values = [1, 2, 3];
+    int[2] shifted = [2, 3];
+    int[2] removed = [4, 3];
+
+    numbers.remove(0);
+    numbers.removeShift(0);
+    numbers.pop();
+    numbers.popFront();
+    assert(numbers.length == 0);
+
+    assert(!numbers.append(values[]));
+    assert(!numbers.push(4));
+    assert(numbers.length == 4);
+    assert(numbers[][0 .. 3] == values[]);
+    assert(numbers[][3] == 4);
+
+    numbers.remove(4);
+    numbers.removeShift(4);
+    numbers.removeShift(Sz.max);
+    assert(numbers.length == 4);
+
+    numbers.removeShift(0);
+    assert(numbers[][0 .. 2] == shifted[]);
+    numbers.remove(0);
+    assert(numbers[] == removed[]);
+    numbers.popFront();
+    numbers.pop();
+    assert(numbers.length == 0);
+
+    numbers.push(9);
+    numbers.clear();
+    numbers.resize(2);
+    assert(numbers[][0] == 0 && numbers[][1] == 0);
+    numbers.clear();
+
+    assert(!numbers.append(values[]));
+    foreach (i; 0 .. 5) assert(!numbers.append(numbers[]));
+    assert(numbers.length == 96);
+    foreach (i, number; numbers[]) assert(number == i % 3 + 1);
+
+    numbers.resize(3);
+    while (numbers.length < numbers.capacity) numbers.push(0);
+    auto oldLength = numbers.length;
+    auto oldCapacity = numbers.capacity;
+    assert(!numbers.appendSource(__FILE__, __LINE__, numbers[1 .. 3]));
+    assert(numbers.capacity > oldCapacity);
+    assert(numbers.length == oldLength + 2);
+    assert(numbers[oldLength] == 2 && numbers[oldLength + 1] == 3);
+
+    oldLength = numbers.length;
+    assert(!numbers.append(numbers[0 .. 0]));
+    assert(numbers.length == oldLength);
+    numbers.free();
 }
 
-// TODO: Write better tests.
 // FixedList test.
 unittest {
     FStr!64 text;
@@ -2487,9 +2546,54 @@ unittest {
     assert(text2[] == "abcd");
     text2.append("AAA");
     assert(text2[] == "abcd");
+
+    FixedList!(int, 8) numbers;
+    int[3] values = [1, 2, 3];
+    int[2] shifted = [2, 3];
+    int[2] removed = [4, 3];
+
+    numbers.remove(0);
+    numbers.removeShift(0);
+    numbers.pop();
+    numbers.popFront();
+    assert(numbers.length == 0);
+
+    assert(!numbers.append(values[]));
+    assert(!numbers.push(4));
+    assert(numbers.length == 4);
+    assert(numbers[][0 .. 3] == values[]);
+    assert(numbers[][3] == 4);
+
+    numbers.remove(4);
+    numbers.removeShift(4);
+    numbers.removeShift(Sz.max);
+    assert(numbers.length == 4);
+
+    numbers.removeShift(0);
+    assert(numbers[][0 .. 2] == shifted[]);
+    numbers.remove(0);
+    assert(numbers[] == removed[]);
+    numbers.popFront();
+    numbers.pop();
+    assert(numbers.length == 0);
+
+    numbers.push(9);
+    numbers.clear();
+    numbers.resize(2);
+    assert(numbers[][0] == 0 && numbers[][1] == 0);
+    numbers.clear();
+
+    assert(!numbers.append(values[]));
+    assert(!numbers.append(values[]));
+    assert(numbers.append(values[]));
+    assert(numbers.length == 6);
+    assert(!numbers.push(7));
+    assert(!numbers.push(8));
+    assert(numbers.push(9));
+    assert(numbers.resize(9));
+    assert(numbers.length == 8);
 }
 
-// TODO: Write better tests.
 // BufferList test.
 @trusted
 unittest {
@@ -2536,6 +2640,53 @@ unittest {
     assert(text2[] == "abcd");
     text2.append("AAA");
     assert(text2[] == "abcd");
+
+    int[8] numbersBuffer;
+    auto numbers = BufferList!int(numbersBuffer[]);
+    int[3] values = [1, 2, 3];
+    int[2] shifted = [2, 3];
+    int[2] removed = [4, 3];
+
+    numbers.remove(0);
+    numbers.removeShift(0);
+    numbers.pop();
+    numbers.popFront();
+    assert(numbers.length == 0);
+
+    assert(!numbers.append(values[]));
+    assert(!numbers.push(4));
+    assert(numbers.length == 4);
+    assert(numbers[][0 .. 3] == values[]);
+    assert(numbers[][3] == 4);
+
+    numbers.remove(4);
+    numbers.removeShift(4);
+    numbers.removeShift(Sz.max);
+    assert(numbers.length == 4);
+
+    numbers.removeShift(0);
+    assert(numbers[][0 .. 2] == shifted[]);
+    numbers.remove(0);
+    assert(numbers[] == removed[]);
+    numbers.popFront();
+    numbers.pop();
+    assert(numbers.length == 0);
+
+    numbers.push(9);
+    numbers.clear();
+    numbers.resize(2);
+    assert(numbers[][0] == 0 && numbers[][1] == 0);
+    numbers.clear();
+
+    assert(!numbers.append(values[]));
+    assert(!numbers.append(values[]));
+    assert(numbers.append(values[]));
+    assert(numbers.length == 6);
+    assert(!numbers.push(7));
+    assert(!numbers.push(8));
+    assert(numbers.push(9));
+    assert(numbers.resize(9));
+    assert(numbers.length == 8);
 }
 
 // SparseList test.
@@ -2834,6 +2985,7 @@ unittest {
     assert(arena.malloc(1, Sz.max) == null);
 }
 
+@trusted
 unittest {
     // GrowingArena must keep using the chunk it moved to, also after a clear.
     auto arena = GrowingArena(16);
@@ -2850,5 +3002,31 @@ unittest {
     assert(d == b);
     auto e = arena.malloc(1, 8);
     assert(e == c);
+
+    arena.clear();
+    auto kept = cast(ubyte*) arena.malloc(1, 4);
+    foreach (i; 0 .. 4) kept[i] = 7;
+    with (ScopedArena(arena)) {
+        arena.malloc(1, 12);
+        assert(arena.malloc(1, 16) == b);
+        with (ScopedArena(arena)) {
+            arena.malloc(1, 16);
+            assert(arena.current == arena.head.next.next);
+        }
+        assert(arena.current == arena.head.next);
+        assert(arena.current.offset == 16);
+        assert(arena.current.next.offset == 0);
+    }
+    assert(arena.current == arena.head);
+    assert(arena.current.offset == 4);
+    assert(arena.head.next.offset == 0);
+    foreach (i; 0 .. 4) assert(kept[i] == 7);
+    assert(arena.malloc(1, 12) == kept + 4);
+    assert(arena.malloc(1, 16) == b);
     arena.free();
+
+    with (ScopedArena(arena)) {
+        assert(arena.malloc(1, 1) == null);
+    }
+    assert(arena.head == null && arena.current == null);
 }
