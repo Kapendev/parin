@@ -69,6 +69,22 @@ bool update(float dt) {
         coinCount += isCollected[i];
     }
 
+    float[5] depths;
+    int[5] order = [0, 1, 2, 3, 4];
+    foreach (i, coin; coins) {
+        auto offset = coin - player;
+        depths[i] = offset.x * forward.x + offset.y * forward.y;
+    }
+    foreach (i; 0 .. order.length) {
+        foreach (j; i + 1 .. order.length) {
+            if (depths[order[j]] > depths[order[i]]) {
+                auto temp = order[i];
+                order[i] = order[j];
+                order[j] = temp;
+            }
+        }
+    }
+
     // Draw the room. One ray is sent for every column of the screen.
     foreach (x; 0 .. canvas.width) {
         auto direction = forward + right * Vec2((x - 160.0) / 240);
@@ -112,7 +128,8 @@ bool update(float dt) {
         drawGradient(x, 90 - height * 0.5, 90 + height * 0.5, mixColors(topColor, fogColor, fog), mixColors(bottomColor, fogColor, fog));
 
         // The coins that are in front of the wall.
-        foreach (i, coin; coins) {
+        foreach (i; order) {
+            auto coin = coins[i];
             auto offset = coin - player;
             auto depth = offset.x * forward.x + offset.y * forward.y;
             if (isCollected[i] || depth <= 0 || depth > distance) continue;
