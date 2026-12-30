@@ -5,7 +5,7 @@ Commit hashes and other details in this file are updated with every new release.
 
 ## Libraries
 
-- `./parin/joka` - commit `5cc15d6` (https://github.com/Kapendev/joka)
+- `./parin/joka` - commit `92cb7fa` (https://github.com/Kapendev/joka)
 - `./parin/backend/png.d` and `./parin/backend/ttf.d` - ported from [stb](https://github.com/nothings/stb) (`stb_image` and `stb_truetype`)
 
 ## Assets
