@@ -137,17 +137,25 @@ Videos:
 ## Web Builds
 
 Parin includes a build script for the web in the [packages](packages/) folder.
-Building for the web **requires** three tools:
+Building **requires** [LDC](https://github.com/ldc-developers/ldc/releases).
+Without the `-betterc` flag, it also requires the `ldc*-addon-wasi` add-on, unpacked into the LDC folder.
+The add-on is available on the LDC GitHub releases.
 
-- [LDC](https://github.com/ldc-developers/ldc/releases): Add to path
-- [ldc*-addon-emscripten.tar.xz](https://github.com/ldc-developers/ldc/releases): Unpack into the LDC folder
-- [Emscripten](https://emscripten.org/): Add to path
-
-Running the script with DUB:
+Run the script inside the project folder:
 
 ```sh
-dub run parin:web
+dub run parin:web -- -betterc
+dub run parin:server
 ```
+
+While working on a game, leave the server running.
+After each change, build again and reload the page.
+
+The `parin:web` script writes these files to the `web` folder:
+
+- `index.html`: The page.
+- `index.wasm`: The game.
+- `index.data`: The files of the `assets` folder.
 
 API:
 
@@ -157,14 +165,14 @@ Usage:
 Flags:
   -help     Show this.
   -betterc  Use the `-betterC` flag.
+  -libc     Use wasi-libc instead of the wasip1libc module.
   -release  Use the `-release` flag.
-  -build    Avoid emrun after a successful build.
 Libs:
   Any non-flag argument is linked as an extra library.
   Example: dub run parin:web -- web/libbox2d.a
 ```
 
-Uploading to itch.io:
+### Uploading to itch.io
 
 1. Open the web folder.
 2. Select the `index.*` files and add them to a ZIP file.
@@ -201,7 +209,6 @@ No. However, there are examples of how to build them using the `Union` type in t
 
 - [Entity system](examples/basics/_018_entity.d)
 - [State (Scene) system](examples/basics/_019_state.d)
-- [Project template](examples/basics/_020_entity_template.d)
 
 ### Does Parin have a scripting language?
 
@@ -234,7 +241,6 @@ The binaries themselves are not included, so they need to be downloaded or built
 - Levels: [Tiled](https://www.mapeditor.org/)
 - Art: [Pixelorama](https://orama-interactive.itch.io/pixelorama), [GIMP](https://www.gimp.org/)
 - Sounds: [Bfxr](https://www.bfxr.net/), [Jfxr](https://jfxr.frozenfractal.com/)
-- Music: [MilkyTracker](https://milkytracker.org/)
 
 For Zed, install the [Path Server](https://github.com/kunlinglio/path-server) extension to get autocomplete for paths inside the assets folder.
 
@@ -279,7 +285,7 @@ Yes. Be sure to check the associated [README](assets/README.md) for any licensin
 ### Is Parin a raylib wrapper?
 
 No. Raylib is one of its backends.
-A custom backend is being worked on, but it's still experimental.
+There is also a custom web backend.
 Contributions are welcome.
 
 ### Can I use Parin for HD games?

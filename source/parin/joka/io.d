@@ -14,7 +14,6 @@ import parin.joka.types;
 version (Emscripten) {
     import stdc = parin.joka.stdc;
 } else version (WASI) {
-    version = ReadWriteFileIsEmpty;
     import wasi = parin.joka.wasip1;
 } else version (WASM4) {
     version = ReadWriteFileIsEmpty;
@@ -111,10 +110,48 @@ Sz println(StdStream stream = StdStream.output, A...)(A args) {
     return result;
 }
 
+version (WASI) {
+    // Paths are relative to the first preopened directory, which is file descriptor 3.
+    @trusted nothrow @nogc
+    bool _openWasiFile(IStr path, bool isWriting, wasi.Fd* fd) {
+        while (path.length && path[0] == '/') path = path[1 .. $];
+        auto flags = cast(wasi.OFlags) (isWriting ? wasi.OFlag.creat | wasi.OFlag.trunc : wasi.OFlag.none);
+        auto rights = isWriting ? wasi.Right.fdWrite : wasi.Right.fdRead | wasi.Right.fdSeek;
+        return wasi.pathOpen(wasi.Fd(3), wasi.LookupFlag.symlinkFollow, path.ptr, path.length, flags, rights, 0, wasi.FdFlag.none, fd) == wasi.Errno.success;
+    }
+}
+
 /// Reads an file in one go and store the data inside a buffer.
 @trusted nothrow @nogc
 Fault readFileIntoBuffer(L = LStr)(IStr path, ref L listBuffer, bool binaryMode) {
-    version (ReadWriteFileIsEmpty) {
+    version (WASI) {
+        auto fd = wasi.Fd();
+        if (!_openWasiFile(path, false, &fd)) return Fault.cannotOpen;
+        scope (exit) wasi.fdClose(fd);
+
+        wasi.FileSize size, position;
+        if (wasi.fdSeek(fd, 0, wasi.Whence.end, &size) || wasi.fdSeek(fd, 0, wasi.Whence.set, &position)) return Fault.cannotRead;
+        auto length = cast(Sz) size;
+        auto fullLength = length + !binaryMode;
+        static if (L.hasFixedCapacity) {
+            if (listBuffer.capacity < fullLength) return Fault.overflow;
+        }
+        listBuffer.resizeBlank(fullLength);
+        if (listBuffer.length != fullLength) return Fault.overflow;
+        if (!binaryMode) {
+            listBuffer[$ - 1] = '\0';
+            listBuffer.resizeBlank(length);
+        }
+
+        Sz done = 0;
+        while (done < length) {
+            auto buffer = wasi.toIovec(listBuffer.items[done .. $]);
+            wasi.Size count;
+            if (wasi.fdRead(fd, &buffer, 1, &count) || count == 0) return Fault.cannotRead;
+            done += count;
+        }
+        return Fault.none;
+    } else version (ReadWriteFileIsEmpty) {
         return Fault.some;
     } else {
         auto pathStrz = path.toStrz();
@@ -205,7 +242,20 @@ Maybe!LStr readBytes(IStr path) {
 /// Writes a file.
 @trusted nothrow @nogc
 Fault writeFile(IStr path, IStr text, bool binaryMode) {
-    version (ReadWriteFileIsEmpty) {
+    version (WASI) {
+        auto fd = wasi.Fd();
+        if (!_openWasiFile(path, true, &fd)) return Fault.cannotOpen;
+        scope (exit) wasi.fdClose(fd);
+
+        Sz done = 0;
+        while (done < text.length) {
+            auto buffer = wasi.toCiovec(text[done .. $]);
+            wasi.Size count;
+            if (wasi.fdWrite(fd, &buffer, 1, &count) || count == 0) return Fault.cannotWrite;
+            done += count;
+        }
+        return Fault.none;
+    } else version (ReadWriteFileIsEmpty) {
         return Fault.some;
     } else {
         auto pathStrz = path.toStrz();

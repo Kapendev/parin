@@ -12,7 +12,7 @@
         "packages/server",
         "packages/setup",
         "packages/web",
-        "packages/web-wasi",
+        "packages/web-rl",
         {
             "name": "init-exec",
             "sourceFiles": ["packages/setup/source/app.d"],

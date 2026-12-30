@@ -685,6 +685,7 @@ void openWindow(int width, int height, const(IStr)[] args, IStr title = defaultE
     _engineState.tasks.push(Task());
     _engineState.arena.ready(defaultEngineArenaCapacity);
     if (args.length) _engineState.assetsPath.append(pathConcat(args[0].pathDirName, "assets"));
+    else version (ParinBackendWeb) _engineState.assetsPath.append("assets");
 
     auto engineCliArgs = EngineCliArgs(fps: defaultEngineFpsMax);
     foreach (arg; args) {
@@ -816,20 +817,28 @@ void updateWindow(UpdateFunc updateFunc, CallFunc readyFunc = null, CallFunc fin
         return result;
     }
 
+    static void closeEngine() {
+        auto isLogging = isLoggingMemoryTrackingInfo;
+        _engineState.arena.free();
+        _engineState.depthSortData.free();
+        _engineState.jokaFree();
+        _engineState = null;
+        bk.closeWindow();
+
+        static if (isTrackingMemory) {
+            if (isLogging && _memoryTrackingState.table.length) printf(memoryTrackingInfo);
+        }
+    }
+
     _engineState.updateFunc = updateFunc;
     _engineState.readyFunc = readyFunc;
     _engineState.finishFunc = finishFunc;
-    bk.updateWindow!(updateWindowLoop);
-
-    auto isLogging = isLoggingMemoryTrackingInfo;
-    _engineState.arena.free();
-    _engineState.depthSortData.free();
-    _engineState.jokaFree();
-    _engineState = null;
-    bk.closeWindow();
-
-    static if (isTrackingMemory) {
-        if (isLogging && _memoryTrackingState.table.length) printf(memoryTrackingInfo);
+    version (ParinBackendWeb) {
+        // NOTE: The loop is run by the browser, so the engine can only close after the last frame.
+        bk.updateWindow!(updateWindowLoop, closeEngine);
+    } else {
+        bk.updateWindow!(updateWindowLoop);
+        closeEngine();
     }
 }
 

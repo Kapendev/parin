@@ -1,0 +1,698 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>App</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🧶</text></svg>">
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background-color: black; }
+canvas { display: block; width: 100%; height: 100%; touch-action: none; outline: none; }
+#loading { position: fixed; inset: 0; display: flex; justify-content: center; align-items: center; }
+#loading div { width: 120px; height: 120px; border: 16px solid #c0c0c0; border-top-color: #343434; border-radius: 50%; animation: spin 2s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="0"></canvas>
+<div id="loading"><div></div></div>
+
+<!-- WASI Preview 1 -->
+<script>
+class WebAssemblyExit extends Error {
+    constructor(code) {
+        super(`Exited with code ${code}`);
+        this.name = "WebAssemblyExit";
+        this.code = code;
+    }
+}
+
+const decoder = new TextDecoder();
+const encoder = new TextEncoder();
+let memory = null;
+let outBuffer = "";
+
+// Files only exist in memory, so changes are lost when the page closes.
+const wasiFiles = new Map();
+const wasiHandles = new Map();
+let wasiNextFd = 4;
+
+function view() {
+    return new DataView(memory.buffer);
+}
+
+function bytes(ptr, length) {
+    return new Uint8Array(memory.buffer, ptr, length);
+}
+
+function text(ptr, length) {
+    return decoder.decode(bytes(ptr, length));
+}
+
+function wasiPath(path) {
+    const parts = [];
+    for (const part of path.split("/")) {
+        if (part === "..") parts.pop();
+        else if (part !== "" && part !== ".") parts.push(part);
+    }
+    return parts.join("/");
+}
+
+function wasiAddFile(path, data) {
+    wasiFiles.set(wasiPath(path), { data: data, size: data.length });
+}
+
+// The format is a list of: path length, path, data length, data.
+async function wasiLoadFiles(url) {
+    const response = await fetch(url, { cache: "no-cache" });
+    if (!response.ok) return;
+    const data = new Uint8Array(await response.arrayBuffer());
+    const reader = new DataView(data.buffer);
+    let i = 0;
+    const next = () => {
+        const length = reader.getUint32(i, true);
+        i += 4 + length;
+        return data.subarray(i - length, i);
+    };
+    while (i < data.length) {
+        const path = decoder.decode(next());
+        wasiAddFile(path, next().slice());
+    }
+}
+
+function forEachBuffer(iovecPtr, iovecLength, func) {
+    for (let i = 0; i < iovecLength; i += 1) {
+        const ptr = view().getUint32(iovecPtr + i * 8, true);
+        const length = view().getUint32(iovecPtr + i * 8 + 4, true);
+        func(ptr, length);
+    }
+}
+
+const wasi_snapshot_preview1 = {
+    fd_write(fd, iovecPtr, iovecLength, countPtr) {
+        const handle = wasiHandles.get(fd);
+        if (fd !== 1 && fd !== 2 && !handle) return 8;
+        let count = 0;
+        forEachBuffer(iovecPtr, iovecLength, (ptr, length) => {
+            if (handle) {
+                const file = handle.file;
+                if (handle.isAppend) handle.position = file.size;
+                const end = handle.position + length;
+                if (end > file.data.length) {
+                    const data = new Uint8Array(Math.max(end, file.data.length * 2));
+                    data.set(file.data.subarray(0, file.size));
+                    file.data = data;
+                }
+                if (handle.position > file.size) file.data.fill(0, file.size, handle.position);
+                file.data.set(bytes(ptr, length), handle.position);
+                file.size = Math.max(file.size, end);
+                handle.position = end;
+            } else {
+                outBuffer += text(ptr, length);
+            }
+            count += length;
+        });
+        if (outBuffer.includes("\n")) {
+            const lines = outBuffer.split("\n");
+            outBuffer = lines.pop();
+            for (const line of lines) console.log(line);
+        }
+        view().setUint32(countPtr, count, true);
+        return 0;
+    },
+
+    fd_read(fd, iovecPtr, iovecLength, countPtr) {
+        const handle = wasiHandles.get(fd);
+        if (fd !== 0 && !handle) return 8;
+        let count = 0;
+        if (handle) {
+            forEachBuffer(iovecPtr, iovecLength, (ptr, length) => {
+                const end = Math.min(handle.position + length, handle.file.size);
+                if (end <= handle.position) return;
+                bytes(ptr, length).set(handle.file.data.subarray(handle.position, end));
+                count += end - handle.position;
+                handle.position = end;
+            });
+        }
+        view().setUint32(countPtr, count, true);
+        return 0;
+    },
+
+    fd_seek(fd, offset, whence, positionPtr) {
+        const handle = wasiHandles.get(fd);
+        if (!handle) return 70;
+        const base = [0, handle.position, handle.file.size][whence];
+        const position = base + Number(offset);
+        if (base === undefined || position < 0) return 28;
+        handle.position = position;
+        view().setBigUint64(positionPtr, BigInt(position), true);
+        return 0;
+    },
+
+    fd_close(fd) {
+        return wasiHandles.delete(fd) ? 0 : 8;
+    },
+
+    path_open(dirFd, dirFlags, pathPtr, pathLength, openFlags, rights, inheritingRights, fdFlags, fdPtr) {
+        const path = wasiPath(text(pathPtr, pathLength));
+        let file = wasiFiles.get(path);
+        if (!file) {
+            if (!(openFlags & 1)) return 44;
+            file = { data: new Uint8Array(0), size: 0 };
+            wasiFiles.set(path, file);
+        } else if (openFlags & 4) {
+            return 20;
+        }
+        if (openFlags & 8) file.size = 0;
+        wasiHandles.set(wasiNextFd, { file: file, position: 0, isAppend: (fdFlags & 1) !== 0 });
+        view().setUint32(fdPtr, wasiNextFd, true);
+        wasiNextFd += 1;
+        return 0;
+    },
+
+    // There is one preopened directory with the file descriptor 3.
+    fd_prestat_get(fd, prestatPtr) {
+        if (fd !== 3) return 8;
+        view().setUint32(prestatPtr, 0, true);
+        view().setUint32(prestatPtr + 4, 1, true);
+        return 0;
+    },
+
+    fd_prestat_dir_name(fd, pathPtr, pathLength) {
+        if (fd !== 3) return 8;
+        bytes(pathPtr, pathLength).set(encoder.encode("/").subarray(0, pathLength));
+        return 0;
+    },
+
+    fd_fdstat_get(fd, statPtr) {
+        bytes(statPtr, 24).fill(0);
+        view().setUint8(statPtr, fd === 3 ? 3 : (fd < 3 ? 2 : 4));
+        view().setBigUint64(statPtr + 8, 0xFFFFFFFFn, true);
+        view().setBigUint64(statPtr + 16, 0xFFFFFFFFn, true);
+        return 0;
+    },
+
+    fd_fdstat_set_flags() {
+        return 0;
+    },
+
+    environ_sizes_get(countPtr, sizePtr) {
+        view().setUint32(countPtr, 0, true);
+        view().setUint32(sizePtr, 0, true);
+        return 0;
+    },
+
+    environ_get() {
+        return 0;
+    },
+
+    args_sizes_get(countPtr, sizePtr) {
+        view().setUint32(countPtr, 0, true);
+        view().setUint32(sizePtr, 0, true);
+        return 0;
+    },
+
+    args_get() {
+        return 0;
+    },
+
+    proc_exit(code) {
+        throw new WebAssemblyExit(code);
+    },
+
+    clock_res_get(clockId, resPtr) {
+        view().setBigUint64(resPtr, 1000000n, true);
+        return 0;
+    },
+
+    clock_time_get(clockId, precision, timePtr) {
+        const nanos = (clockId === 1) ? BigInt(Math.round(performance.now() * 1e6)) : BigInt(Date.now()) * 1000000n;
+        view().setBigUint64(timePtr, nanos, true);
+        return 0;
+    },
+};
+
+function flushOutBuffer() {
+    if (!outBuffer) return;
+    console.log(outBuffer);
+    outBuffer = "";
+}
+
+function runWebAssemblyEntryPoint(func) {
+    let result = 0;
+    try {
+        result = func();
+        if (result === undefined) result = 1
+    } catch (e) {
+        if (e instanceof WebAssemblyExit) {
+            console.log(e);
+            result = e.code;
+        } else {
+            throw e;
+        }
+    } finally {
+        flushOutBuffer();
+    }
+    return result;
+}
+</script>
+
+<!-- Parin -->
+<script>
+const canvas = document.getElementById("canvas");
+const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false });
+const maxQuadCount = 4096;
+const vertexSize = 20;
+
+// ---------- Graphics
+function compileShader(type, source) {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(shader));
+    return shader;
+}
+
+const program = gl.createProgram();
+gl.attachShader(program, compileShader(gl.VERTEX_SHADER, `#version 300 es
+layout(location = 0) in vec2 position;
+layout(location = 1) in vec2 uv;
+layout(location = 2) in vec4 color;
+uniform vec2 size;
+out vec2 fragUv;
+out vec4 fragColor;
+void main() {
+    fragUv = uv;
+    fragColor = color;
+    gl_Position = vec4(position.x / size.x * 2.0 - 1.0, 1.0 - position.y / size.y * 2.0, 0.0, 1.0);
+}`));
+gl.attachShader(program, compileShader(gl.FRAGMENT_SHADER, `#version 300 es
+precision mediump float;
+in vec2 fragUv;
+in vec4 fragColor;
+uniform sampler2D image;
+out vec4 result;
+void main() {
+    result = texture(image, fragUv) * fragColor;
+}`));
+gl.linkProgram(program);
+gl.useProgram(program);
+const sizeUniform = gl.getUniformLocation(program, "size");
+
+gl.bindVertexArray(gl.createVertexArray());
+gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+gl.enableVertexAttribArray(0);
+gl.vertexAttribPointer(0, 2, gl.FLOAT, false, vertexSize, 0);
+gl.enableVertexAttribArray(1);
+gl.vertexAttribPointer(1, 2, gl.FLOAT, false, vertexSize, 8);
+gl.enableVertexAttribArray(2);
+gl.vertexAttribPointer(2, 4, gl.UNSIGNED_BYTE, true, vertexSize, 16);
+
+const indices = new Uint16Array(maxQuadCount * 6);
+for (let i = 0; i < maxQuadCount; i += 1) {
+    indices.set([0, 1, 2, 0, 2, 3].map((n) => i * 4 + n), i * 6);
+}
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+gl.enable(gl.BLEND);
+
+const textures = [null];
+const framebuffers = [null];
+
+function store(list, value) {
+    const i = list.indexOf(null, 1);
+    if (i < 0) return list.push(value) - 1;
+    list[i] = value;
+    return i;
+}
+
+function setBlend(mode) {
+    const normal = [gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA];
+    const factors = [
+        normal,
+        normal,
+        [gl.SRC_ALPHA, gl.ONE],
+        [gl.DST_COLOR, gl.ONE_MINUS_SRC_ALPHA],
+        [gl.ONE, gl.ONE],
+        [gl.ONE, gl.ONE],
+    ][mode];
+    gl.blendEquation(mode === 5 ? gl.FUNC_SUBTRACT : gl.FUNC_ADD);
+    if (mode === 1) gl.blendFuncSeparate(...factors, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    else gl.blendFunc(...factors);
+}
+
+// ---------- Events
+const events = [];
+const keyCodes = [
+    "", "Quote", "Comma", "Minus", "Period", "Slash",
+    ..."0123456789".split("").map((n) => "Digit" + n),
+    ..."0123456789".split("").map((n) => "Numpad" + n),
+    "Semicolon", "Equal",
+    ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").map((c) => "Key" + c),
+    "BracketLeft", "BracketRight", "Backslash", "Backquote", "Space", "Escape", "Enter", "Tab", "Backspace", "Insert", "Delete",
+    "ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp", "PageUp", "PageDown", "Home", "End",
+    "CapsLock", "ScrollLock", "NumLock", "PrintScreen", "Pause",
+    "ShiftLeft", "ShiftRight", "ControlLeft", "ControlRight", "AltLeft", "AltRight", "MetaLeft", "MetaRight", "ContextMenu",
+    "F1", "F3", "F2", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12",
+];
+const heldKeys = new Set();
+let heldButtons = 0;
+let pointerX = 0;
+let pointerY = 0;
+
+function pushEvent(type, code = 0, x = 0, y = 0) {
+    events.push([type, code, x, y]);
+}
+
+function pushPointer(e) {
+    if (!e.isPrimary) return; // Only the first finger acts as the mouse.
+    const x = e.offsetX * canvas.width / canvas.clientWidth;
+    const y = e.offsetY * canvas.height / canvas.clientHeight;
+    const buttons = e.type === "pointercancel" ? 0 : e.buttons;
+    [1, 2, 4].forEach((bit, i) => {
+        if ((buttons ^ heldButtons) & bit) pushEvent(buttons & bit ? 4 : 5, i + 1, x, y);
+    });
+    heldButtons = buttons;
+    pushEvent(6, 0, x, y);
+    pointerX = x;
+    pointerY = y;
+}
+
+function resizeCanvas() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    pushEvent(8);
+}
+
+window.addEventListener("resize", resizeCanvas);
+window.addEventListener("keydown", (e) => {
+    const code = keyCodes.indexOf(e.code);
+    if (code > 0 && !e.repeat) {
+        heldKeys.add(code);
+        pushEvent(1, code);
+    }
+    const isShortcut = (e.ctrlKey || e.metaKey) && !e.getModifierState("AltGraph");
+    if ([...e.key].length === 1 && !isShortcut) pushEvent(3, e.key.codePointAt(0));
+    if (!isShortcut && !["F5", "F11", "F12"].includes(e.code)) e.preventDefault();
+    audio.resume();
+});
+window.addEventListener("keyup", (e) => {
+    const code = keyCodes.indexOf(e.code);
+    heldKeys.delete(code);
+    if (code > 0) pushEvent(2, code);
+});
+window.addEventListener("blur", () => {
+    for (const code of heldKeys) pushEvent(2, code);
+    heldKeys.clear();
+    for (let i = 0; i < 3; i += 1) if (heldButtons & (1 << i)) pushEvent(5, i + 1, pointerX, pointerY);
+    heldButtons = 0;
+});
+canvas.addEventListener("pointerdown", (e) => {
+    canvas.focus();
+    canvas.setPointerCapture(e.pointerId);
+    pushPointer(e);
+});
+for (const type of ["pointermove", "pointerup", "pointercancel"]) canvas.addEventListener(type, pushPointer);
+for (const type of ["pointerdown", "pointerup"]) canvas.addEventListener(type, () => audio.resume());
+canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+canvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    pushEvent(7, 0, 0, Math.sign(e.deltaY));
+}, { passive: false });
+
+// The order of the standard gamepad buttons as values of the D `Gamepad` enum.
+const gamepadButtons = [7, 8, 6, 5, 10, 13, 9, 12, 15, 16, 11, 14, 3, 4, 1, 2, 17];
+
+let droppedPaths = [];
+window.addEventListener("dragover", (e) => e.preventDefault());
+window.addEventListener("drop", async (e) => {
+    e.preventDefault();
+    const paths = [];
+    for (const file of e.dataTransfer.files) {
+        const path = "dropped/" + file.name;
+        wasiAddFile(path, new Uint8Array(await file.arrayBuffer()));
+        await loadSound(path);
+        paths.push("/" + path);
+    }
+    droppedPaths = paths;
+});
+
+// ---------- Audio
+const audio = new AudioContext();
+const masterGain = audio.createGain();
+masterGain.connect(audio.destination);
+
+const sounds = [null];
+const soundIds = new Map();
+const voices = new Map();
+let nextVoice = 1;
+
+async function loadSound(path) {
+    if (!/\.(wav|ogg|mp3)$/i.test(path)) return;
+    const file = wasiFiles.get(path);
+    try {
+        const buffer = await audio.decodeAudioData(file.data.slice(0, file.size).buffer);
+        soundIds.set(path, sounds.push(buffer) - 1);
+    } catch (e) {
+        console.warn(`Can't decode sound "${path}".`, e);
+    }
+}
+
+function startVoice(voice) {
+    const source = audio.createBufferSource();
+    source.buffer = voice.buffer;
+    source.loop = voice.isLooping;
+    source.playbackRate.value = voice.rate;
+    source.connect(voice.gain);
+    source.onended = () => voice.isDone = true;
+    source.start(0, voice.offset);
+    voice.source = source;
+    voice.startTime = audio.currentTime;
+}
+
+function stopSource(voice) {
+    if (!voice.source) return;
+    voice.source.onended = null;
+    voice.source.stop();
+    voice.source = null;
+}
+
+function voiceTime(voice) {
+    if (voice.isDone) return voice.buffer.duration;
+    if (voice.isPaused) return voice.offset;
+    const time = voice.offset + (audio.currentTime - voice.startTime) * voice.rate;
+    return voice.isLooping ? time % voice.buffer.duration : Math.min(time, voice.buffer.duration);
+}
+
+// A pitch of zero keeps the current one.
+function updateVoice(voice, volume, pan, pitch) {
+    voice.gain.gain.value = volume;
+    voice.panner.pan.value = pan * 2 - 1;
+    if (pitch > 0 && pitch !== voice.rate) {
+        voice.offset = voiceTime(voice);
+        voice.startTime = audio.currentTime;
+        voice.rate = pitch;
+        if (voice.source) voice.source.playbackRate.value = pitch;
+    }
+}
+
+// ---------- Imports
+const parin = {
+    _webOpenWindow(width, height, titlePtr, titleLength) {
+        document.title = text(titlePtr, titleLength);
+        resizeCanvas();
+        canvas.focus();
+    },
+    _webWindowWidth: () => canvas.width,
+    _webWindowHeight: () => canvas.height,
+    _webScreenWidth: () => window.screen.width,
+    _webScreenHeight: () => window.screen.height,
+    _webSetTitle: (ptr, length) => document.title = text(ptr, length),
+    _webSetIsCursorVisible: (value) => canvas.style.cursor = value ? "default" : "none",
+    _webOpenUrl: (ptr, length) => window.open(text(ptr, length), "_blank"),
+    _webTime: () => (performance.timeOrigin + performance.now()) / 1000,
+
+    _webPollEvent(eventPtr) {
+        const event = events.shift();
+        if (!event) return 0;
+        view().setInt32(eventPtr, event[0], true);
+        view().setInt32(eventPtr + 4, event[1], true);
+        view().setFloat32(eventPtr + 8, event[2], true);
+        view().setFloat32(eventPtr + 12, event[3], true);
+        return 1;
+    },
+    _webGamepad(id) {
+        const gamepad = navigator.getGamepads()[id];
+        if (!gamepad) return 0;
+        return gamepad.buttons.reduce((mask, button, i) => button.pressed && i < gamepadButtons.length ? mask | (1 << gamepadButtons[i]) : mask, 0);
+    },
+    _webDroppedCount: () => droppedPaths.length,
+    _webDroppedPath(i, ptr, capacity) {
+        const path = encoder.encode(droppedPaths[i]);
+        if (path.length > capacity) return 0;
+        bytes(ptr, path.length).set(path);
+        return path.length;
+    },
+    _webClearDropped: () => droppedPaths = [],
+
+    _webCreateTexture() {
+        return store(textures, gl.createTexture());
+    },
+    _webTextureImage(id, width, height, pixelsPtr, rowLength) {
+        gl.bindTexture(gl.TEXTURE_2D, textures[id]);
+        gl.pixelStorei(gl.UNPACK_ROW_LENGTH, rowLength);
+        const pixels = pixelsPtr ? new Uint8Array(memory.buffer) : null;
+        if (pixels) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels, pixelsPtr);
+        else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+    },
+    _webTextureRegion(id, x, y, width, height, pixelsPtr, rowLength) {
+        gl.bindTexture(gl.TEXTURE_2D, textures[id]);
+        gl.pixelStorei(gl.UNPACK_ROW_LENGTH, rowLength);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, width, height, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(memory.buffer), pixelsPtr);
+        gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+    },
+    _webTextureSettings(id, filter, wrap, hasMipmaps) {
+        gl.bindTexture(gl.TEXTURE_2D, textures[id]);
+        const magFilter = filter === 0 ? gl.NEAREST : gl.LINEAR;
+        const minFilter = filter === 2 && hasMipmaps ? gl.LINEAR_MIPMAP_LINEAR : magFilter;
+        const wrapMode = wrap === 0 ? gl.CLAMP_TO_EDGE : gl.REPEAT;
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, magFilter);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, minFilter);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrapMode);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrapMode);
+    },
+    _webGenerateMipmaps(id) {
+        gl.bindTexture(gl.TEXTURE_2D, textures[id]);
+        gl.generateMipmap(gl.TEXTURE_2D);
+    },
+    _webFreeTexture(id) {
+        gl.deleteTexture(textures[id]);
+        textures[id] = null;
+    },
+    _webCreateFramebuffer(textureId) {
+        const framebuffer = gl.createFramebuffer();
+        const previous = gl.getParameter(gl.FRAMEBUFFER_BINDING);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, textures[textureId], 0);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, previous);
+        return store(framebuffers, framebuffer);
+    },
+    _webFreeFramebuffer(id) {
+        gl.deleteFramebuffer(framebuffers[id]);
+        framebuffers[id] = null;
+    },
+    _webBindFramebuffer(id, width, height) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffers[id]);
+        gl.viewport(0, 0, width, height);
+        gl.uniform2f(sizeUniform, width, height);
+    },
+    _webDraw(verticesPtr, vertexCount, textureId) {
+        gl.bindTexture(gl.TEXTURE_2D, textures[textureId]);
+        gl.bufferData(gl.ARRAY_BUFFER, bytes(verticesPtr, vertexCount * vertexSize), gl.STREAM_DRAW);
+        gl.drawElements(gl.TRIANGLES, vertexCount / 4 * 6, gl.UNSIGNED_SHORT, 0);
+    },
+    _webClear(r, g, b, a) {
+        gl.clearColor(r / 255, g / 255, b / 255, a / 255);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+    },
+    _webBlend: setBlend,
+    _webScissor(isEnabled, x, y, width, height) {
+        if (!isEnabled) return gl.disable(gl.SCISSOR_TEST);
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(x, y, width, height);
+    },
+    _webReadPixels(width, height, pixelsPtr) {
+        gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, bytes(pixelsPtr, width * height * 4));
+    },
+
+    _webLoadSound: (ptr, length) => soundIds.get(wasiPath(text(ptr, length))) || 0,
+    _webSoundDuration: (id) => sounds[id].duration,
+    _webPlayVoice(id, offset, volume, pan, pitch) {
+        const voice = { buffer: sounds[id], offset: offset, rate: pitch, isLooping: false, isPaused: false, isDone: false };
+        voice.gain = audio.createGain();
+        voice.panner = audio.createStereoPanner();
+        voice.gain.connect(voice.panner);
+        voice.panner.connect(masterGain);
+        updateVoice(voice, volume, pan, 0);
+        startVoice(voice);
+        voices.set(nextVoice, voice);
+        return nextVoice++;
+    },
+    _webSetVoiceLoop(id, value) {
+        const voice = voices.get(id);
+        if (!voice || voice.isLooping === !!value) return;
+        voice.offset = voiceTime(voice);
+        voice.startTime = audio.currentTime;
+        voice.isLooping = !!value;
+        if (voice.source) voice.source.loop = voice.isLooping;
+    },
+    _webUpdateVoice(id, volume, pan, pitch) {
+        const voice = voices.get(id);
+        if (voice) updateVoice(voice, volume, pan, pitch);
+    },
+    _webStopVoice(id) {
+        const voice = voices.get(id);
+        if (!voice) return;
+        stopSource(voice);
+        voice.panner.disconnect();
+        voices.delete(id);
+    },
+    _webPauseVoice(id) {
+        const voice = voices.get(id);
+        if (!voice || voice.isPaused) return;
+        voice.offset = voiceTime(voice);
+        voice.isPaused = true;
+        stopSource(voice);
+    },
+    _webResumeVoice(id) {
+        const voice = voices.get(id);
+        if (!voice || !voice.isPaused) return;
+        voice.isPaused = false;
+        if (!voice.isDone) startVoice(voice);
+    },
+    _webIsVoicePlaying(id) {
+        const voice = voices.get(id);
+        return voice && !voice.isPaused && !voice.isDone ? 1 : 0;
+    },
+    _webVoiceTime(id) {
+        const voice = voices.get(id);
+        return voice ? voiceTime(voice) : 0;
+    },
+    _webSetMasterVolume: (value) => masterGain.gain.value = value,
+};
+
+// ---------- Main
+(async () => {
+    await wasiLoadFiles("index.data");
+    for (const path of wasiFiles.keys()) await loadSound(path);
+
+    const resource = await fetch("index.wasm", { cache: "no-cache" });
+    const { instance } = await WebAssembly.instantiate(await resource.arrayBuffer(), { wasi_snapshot_preview1, parin });
+    const startFunc  = instance.exports._start;
+    const updateFunc = instance.exports._update;
+    memory = instance.exports.memory;
+    runWebAssemblyEntryPoint(startFunc);
+    document.getElementById("loading").remove();
+
+    if (typeof updateFunc === "function") {
+        function frame(now) {
+            const dt = Math.max(now - last, 0) / 1000;
+            last = now;
+
+            let canRequest = false;
+            try {
+                canRequest = !updateFunc(dt);
+            } finally {
+                flushOutBuffer();
+            }
+            if (canRequest) requestAnimationFrame(frame);
+        }
+
+        let last = performance.now();
+        requestAnimationFrame(frame);
+    }
+})();
+</script>
+</body>
+</html>

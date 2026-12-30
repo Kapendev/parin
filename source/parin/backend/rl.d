@@ -408,16 +408,18 @@ Maybe!ResourceId loadSound(IStr path, float volume = 1.0f, float pitch = 1.0f, b
     version (ParinNoAudio) {
         return Maybe!ResourceId(Fault.invalid);
     } else {
+        if (!_hasSoundExtension(path, ".wav") && !_hasSoundExtension(path, ".ogg") && !_hasSoundExtension(path, ".mp3")) {
+            return Maybe!ResourceId(Fault.invalid);
+        }
         auto resource = RlSound();
         auto sound = rl.Sound();
         auto music = rl.Music();
-        auto isModule = _hasSoundExtension(path, ".xm") || _hasSoundExtension(path, ".mod");
         if (isFullyLoaded || _hasSoundExtension(path, ".wav")) {
             sound = rl.LoadSound(path.toStrz().getOr());
         } else {
             music = rl.LoadMusicStream(path.toStrz().getOr());
             // NOTE: Looping is detected with the playback time and that does not work well with tiny streams.
-            if (music.stream.sampleRate && !isModule && rl.GetMusicTimeLength(music) < defaultBackendMinStreamDuration) {
+            if (music.stream.sampleRate && rl.GetMusicTimeLength(music) < defaultBackendMinStreamDuration) {
                 sound = rl.LoadSound(path.toStrz().getOr());
             }
         }
@@ -427,7 +429,7 @@ Maybe!ResourceId loadSound(IStr path, float volume = 1.0f, float pitch = 1.0f, b
             resource.data = sound;
         } else if (music.stream.sampleRate) {
             resource.data = music;
-            resource.canSeek = !isModule;
+            resource.canSeek = true;
         } else {
             return Maybe!ResourceId(Fault.invalid);
         }
@@ -814,10 +816,7 @@ float soundTime(ResourceId id) {
         if (resource.data.isType!(rl.Sound)) {
             return resource.time;
         } else {
-            auto time = rl.GetMusicTimePlayed(resource.data.as!(rl.Music)());
-            auto duration = soundDuration(id);
-            // NOTE: The time of XM files does not reset after a loop.
-            return duration > 0.0f ? time % duration : time;
+            return rl.GetMusicTimePlayed(resource.data.as!(rl.Music)());
         }
     }
 }
@@ -1673,11 +1672,8 @@ void _updateSound(ResourceId id) {
             auto duration = soundDuration(id);
             auto time = rl.GetMusicTimePlayed(data);
             // NOTE: Raylib always loops streams, so we check the time to know when that happens.
-            //   Small jumps back are normal, and XM files only go forward.
-            auto hasLooped = duration > 0.0f && (
-                resource.time - time > duration * 0.5f ||
-                cast(int) (time / duration) > cast(int) (resource.time / duration)
-            );
+            //   Small jumps back are normal.
+            auto hasLooped = duration > 0.0f && resource.time - time > duration * 0.5f;
             resource.time = time;
             if (hasLooped) {
                 if (!resource.canRepeat) {

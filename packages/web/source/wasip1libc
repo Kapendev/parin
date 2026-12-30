@@ -54,6 +54,7 @@ enum MAP_ANON = 32;
 enum ENODEV   = 43;
 enum ENOMEM   = 48;
 enum EINVAL   = 28;
+enum EMFILE   = 33;
 
 // They are 32 bits on wasm32 and 64 bits on wasm64.
 alias CLong  = ptrdiff_t;
@@ -253,7 +254,17 @@ struct sigaction_t {
     int sa_flags;
 }
 
-struct FILE;
+struct FILE {
+    int fd;
+    bool isUsed;
+    bool isEnd;
+    bool isError;
+}
+
+enum preopenFd = 3; // The first preopened directory.
+
+// The first 3 are the standard streams and the other 16 are for `fopen`.
+__gshared FILE[19] openFiles = [FILE(0, true), FILE(1, true), FILE(2, true)];
 
 // @--
 extern(C) @system nothrow @nogc:
@@ -371,23 +382,113 @@ void qsortRange(ubyte* ptr, size_t count, size_t size, QsortCompFunc comp) {
     }
 }
 
+// The pointer value of a standard stream is its file descriptor.
+FILE* toFile(const(FILE)* stream) {
+    auto value = cast(size_t) stream;
+    return value <= fdstderr ? &openFiles[value] : cast(FILE*) stream;
+}
+
+int toResult(int error) {
+    if (!error) return 0;
+    errno = error;
+    return -1;
+}
+
+// Calls a WASI read or write function until all bytes are done.
+size_t transferBytes(alias func)(const(void)* ptr, size_t total, FILE* file) {
+    size_t done = 0;
+    while (done < total) {
+        auto iov = Ciovec(cast(const(ubyte)*) ptr + done, total - done);
+        size_t n;
+        if (toResult(func(file.fd, &iov, 1, &n))) file.isError = true;
+        if (file.isError || n == 0) break;
+        done += n;
+    }
+    return done;
+}
+
+FILE* fopen(const(char)* filename, const(char)* mode) {
+    enum readRight = 1UL << 1;
+    enum writeRight = 1UL << 6;
+    enum seekRights = (1UL << 2) | (1UL << 5); // Seek and tell.
+
+    auto isUpdate = strchr(mode, '+') != null;
+    auto rights = seekRights;
+    if (*mode == 'r' || isUpdate) rights |= readRight;
+    if (*mode != 'r' || isUpdate) rights |= writeRight;
+    int openFlags = *mode == 'w' ? (1 | 8) : (*mode == 'a' ? 1 : 0); // Create and truncate.
+    int fdFlags = *mode == 'a' ? 1 : 0; // Append.
+    while (*filename == '/') filename += 1;
+
+    foreach (ref file; openFiles) {
+        if (file.isUsed) continue;
+        int fd;
+        if (toResult(path_open(preopenFd, 1, filename, strlen(filename), openFlags, rights, 0, fdFlags, &fd))) return null;
+        file = FILE(fd, true);
+        return &file;
+    }
+    errno = EMFILE;
+    return null;
+}
+
+int fclose(FILE* stream) {
+    if (cast(size_t) stream <= fdstderr) return 0;
+    stream.isUsed = false;
+    return toResult(fd_close(stream.fd));
+}
+
+size_t fread(void* ptr, size_t size, size_t nmemb, FILE* stream) {
+    auto file = toFile(stream);
+    auto done = transferBytes!fd_read(ptr, size * nmemb, file);
+    if (done < size * nmemb && !file.isError) file.isEnd = true;
+    return size ? done / size : 0;
+}
+
+size_t fwrite(const(void)* ptr, size_t size, size_t nmemb, FILE* stream) {
+    auto done = transferBytes!fd_write(ptr, size * nmemb, toFile(stream));
+    return size ? done / size : 0;
+}
+
+int fseek(FILE* stream, CLong offset, int origin) {
+    ulong position;
+    auto file = toFile(stream);
+    auto result = toResult(fd_seek(file.fd, offset, origin, &position));
+    if (!result) file.isEnd = false;
+    return result;
+}
+
+CLong ftell(FILE* stream) {
+    ulong position;
+    if (toResult(fd_seek(toFile(stream).fd, 0, 1, &position))) return -1;
+    return cast(CLong) position;
+}
+
+void rewind(FILE* stream) {
+    fseek(stream, 0, 0);
+    clearerr(stream);
+}
+
+int feof(FILE* stream) {
+    return toFile(stream).isEnd;
+}
+
+int ferror(FILE* stream) {
+    return toFile(stream).isError;
+}
+
+void clearerr(FILE* stream) {
+    auto file = toFile(stream);
+    file.isEnd = false;
+    file.isError = false;
+}
+
 int fputc(int character, FILE* stream) {
     auto c = cast(char) character;
-    auto iov = Ciovec(&c, 1);
-    size_t n;
-    return fd_write(fdstdout, &iov, 1, &n) == 0 ? character : -1;
+    return fwrite(&c, 1, 1, stream) == 1 ? character : -1;
 }
 
 dchar fputwc(dchar wc, FILE* stream) {
     return cast(dchar) fputc(cast(int) wc, stream);
-}
-
-size_t fwrite(const(void)* ptr, size_t size, size_t nmemb, FILE* stream) {
-    auto total = size * nmemb;
-    if (total == 0) return 0;
-    auto iov = Ciovec(ptr, total);
-    size_t n;
-    return fd_write(fdstdout, &iov, 1, &n) == 0 ? nmemb : 0;
 }
 
 int* __errno_location() {
@@ -558,10 +659,6 @@ int munmap(void* addr, size_t length) {
     return 0;
 }
 
-int fclose(void* stream) {
-    return 0;
-}
-
 int fwide(void* stream, int mode) {
     return 0;
 }
@@ -571,7 +668,7 @@ int fflush(void* stream) {
 }
 
 int putchar(int c) {
-    return fputc(c, null);
+    return fputc(c, cast(FILE*) stdout);
 }
 
 int putc(int character, FILE* stream) {
@@ -579,9 +676,8 @@ int putc(int character, FILE* stream) {
 }
 
 int fputs(const(char)* str, FILE* stream) {
-    auto iov = Ciovec(str, strlen(str));
-    size_t n;
-    return fd_write(fdstdout, &iov, 1, &n) == 0 ? 0 : -1;
+    auto length = strlen(str);
+    return fwrite(str, 1, length, stream) == length ? 0 : -1;
 }
 
 int puts(const(char)* str) {
@@ -598,7 +694,8 @@ int printf(const(char)* fmt, ...) {
 }
 
 int fprintf(void* stream, const(char)* fmt, ...) {
-    return printf(fmt);
+    auto length = strlen(fmt);
+    return fwrite(fmt, 1, length, cast(FILE*) stream) == length ? cast(int) length : -1;
 }
 
 int snprintf(char* s, size_t n, const(char)* fmt, ...) {
@@ -2061,6 +2158,18 @@ long llrintl(ulong aLo, ulong aHi) {
 
 @wasi @importName("fd_write")
 int fd_write(int fd, const(Ciovec)* iovs, size_t iovs_len, size_t* nwritten);
+
+@wasi @importName("fd_read")
+int fd_read(int fd, const(Ciovec)* iovs, size_t iovs_len, size_t* nread);
+
+@wasi @importName("fd_seek")
+int fd_seek(int fd, long offset, int whence, ulong* position);
+
+@wasi @importName("fd_close")
+int fd_close(int fd);
+
+@wasi @importName("path_open")
+int path_open(int fd, int dirFlags, const(char)* path, size_t pathLen, int openFlags, ulong rights, ulong inheritingRights, int fdFlags, int* openedFd);
 
 @wasi @importName("proc_exit")
 noreturn proc_exit(int code);
