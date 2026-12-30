@@ -452,6 +452,9 @@ Parin provides a set of sound functions. These include:
 ```d
 /// Plays the given sound. If the sound is already playing, this has no effect.
 void playSound(SoundId sound);
+/// Plays the given sound without cutting off the previous play.
+/// The sound has to be fully loaded into memory (see `loadSound`).
+void playSoundOverlapped(SoundId sound);
 /// Stops playback of the given sound.
 void stopSound(SoundId sound);
 /// Starts playback of the given sound from the beginning.
@@ -460,6 +463,12 @@ void startSound(SoundId sound);
 void pauseSound(SoundId sound);
 /// Resumes playback of the given sound if it was paused.
 void resumeSound(SoundId sound);
+/// Moves the sound to the given time in seconds. Does not work with fully loaded sounds.
+void seekSound(SoundId sound, float seconds);
+/// Changes the volume of the given sound over time.
+void fadeSoundVolume(SoundId sound, float target, float seconds);
+/// Fades out and stops the given sound. The volume is restored after that.
+void fadeSoundOut(SoundId sound, float seconds);
 /// Toggles whether the sound is playing or stopped.
 void toggleSoundIsActive(SoundId sound);
 /// Toggles whether the sound is paused or resumed.
@@ -512,7 +521,7 @@ FontId loadFont(const(ubyte)[] memory, int size, int runeSpacing = -1, int lineS
 FontId loadFont(TextureId texture, int tileWidth, int tileHeight);
 
 /// Loads a sound file (WAV, OGG, MP3) with default playback settings.
-SoundId loadSound(IStr path, float volume, float pitch, bool canRepeat, float pitchVariance = 1.0f);
+SoundId loadSound(IStr path, float volume = 1.0f, float pitch = 1.0f, bool canRepeat = false, float pitchVariance = 1.0f, bool isFullyLoaded = false);
 /// Loads a viewport with default filter and wrap modes.
 ViewportId loadViewport(int width, int height, Rgba color, Blend blend = Blend.alpha);
 

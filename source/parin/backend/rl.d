@@ -5,6 +5,9 @@
 // Project: https://github.com/Kapendev/parin
 // ---
 
+// NOTE: Only raylib 5.0 and 5.5 are supported. Stick to the 5.0 API.
+//   Raylib 6.0 changed things like the sound pan range, so don't expect it to work.
+
 module parin.backend.rl;
 
 import rl = parin.bindings.rl;
@@ -29,6 +32,8 @@ version (Emscripten) {
 enum defaultBackendMaxSurfaceCount = 4;
 enum defaultBackendMaxSurfaceSide = 1024;
 enum defaultBackendMaxLargeSurfaceCount = 8;
+enum defaultBackendMaxVoiceCount = 32;
+enum defaultBackendMinStreamDuration = 1.0f;
 // ----------
 
 alias BasicContainer(T)  = FixedList!(T, defaultBackendResourcesCapacity);
@@ -64,13 +69,26 @@ struct RlFont {
 struct RlSound {
     Union!(rl.Sound, rl.Music) data; /// Raylib data.
     float volume = 1.0f;             /// The volume. A value of 1.0 is max level.
-    float pan = 0.5f;                /// The pan. A value of 0.5 is center.
+    float pan = 0.5f;                /// The pan. A value of 0.0 is left, 0.5 is center and 1.0 is right.
     float pitch = 1.0f;              /// The pitch. A value of 1.0 is base level.
     float pitchVariance = 1.0f;      /// The pitch variance. A value of 1.0 is no variation.
     float pitchVarianceBase = 1.0f;  /// Used as a base when changing the pitch with `pitchVariance`.
     bool canRepeat;                  /// True if the sound can repeat when it ends.
     bool isActive;                   /// True is the sound is or has started playing.
     bool isPaused;                   /// True if the sound is paused.
+    bool canSeek;                    /// True if the playback position can be changed.
+    float time = 0.0f;               /// The playback time. Estimated for fully loaded sounds.
+    bool canStopAfterFade;           /// True if the sound stops when the fade ends.
+    float fadeStart = 0.0f;          /// The volume when the fade started.
+    float fadeTarget = 0.0f;         /// The volume when the fade ends.
+    float fadeTime = 0.0f;           /// The time passed since the fade started.
+    float fadeDuration = 0.0f;       /// The length of the fade. A value of 0.0 means no fade.
+}
+
+/// A raylib sound alias used for overlapping sounds.
+struct RlVoice {
+    ResourceId owner; /// The sound of the alias. Null if the voice is empty.
+    rl.Sound data;    /// Raylib data.
 }
 
 /// A raylib viewport.
@@ -90,6 +108,8 @@ struct BackendState {
     GenList!(SoundsData.Item.Item, SoundsData, GenData) sounds;
     GenList!(ViewportsData.Item.Item, ViewportsData, GenData) viewports;
     BasicContainer!IStr droppedPaths;
+    StaticArray!(RlVoice, defaultBackendMaxVoiceCount) voices;
+    Sz voiceCursor;
 
     StaticArray!(RlTexture, defaultBackendMaxSurfaceCount) surfaceTextureBuffers;
     IVec2 surfaceCursor;
@@ -384,37 +404,54 @@ Maybe!ResourceId loadViewport(int width, int height, Rgba color, Blend blend) {
     return Maybe!ResourceId(id);
 }
 
-Maybe!ResourceId loadSound(IStr path, float volume, float pitch, bool canRepeat, float pitchVariance = 1.0f) {
+Maybe!ResourceId loadSound(IStr path, float volume = 1.0f, float pitch = 1.0f, bool canRepeat = false, float pitchVariance = 1.0f, bool isFullyLoaded = false) {
     version (ParinNoAudio) {
         return Maybe!ResourceId(Fault.invalid);
     } else {
         auto resource = RlSound();
-        auto isEmpty = true;
-        if (path.endsWith(".wav")) {
-            auto temp =  rl.LoadSound(path.toStrz().getOr());
-            resource.data = temp;
-            isEmpty = temp.stream.sampleRate == 0;
+        auto sound = rl.Sound();
+        auto music = rl.Music();
+        auto isModule = _hasSoundExtension(path, ".xm") || _hasSoundExtension(path, ".mod");
+        if (isFullyLoaded || _hasSoundExtension(path, ".wav")) {
+            sound = rl.LoadSound(path.toStrz().getOr());
         } else {
-            auto temp = rl.LoadMusicStream(path.toStrz().getOr());
-            resource.data = temp;
-            isEmpty = temp.stream.sampleRate == 0;
-        }
-        if (isEmpty) {
-            return Maybe!ResourceId(Fault.invalid);
-        } else {
-            auto id = _backendState.sounds.append(resource);
-            if (id == GenIndex.invalidIndex) {
-                if (resource.data.isType!(rl.Sound)) rl.UnloadSound(resource.data.as!(rl.Sound)());
-                else rl.UnloadMusicStream(resource.data.as!(rl.Music)());
-                return Maybe!ResourceId(Fault.overflow);
+            music = rl.LoadMusicStream(path.toStrz().getOr());
+            // NOTE: Looping is detected with the playback time and that does not work well with tiny streams.
+            if (music.stream.sampleRate && !isModule && rl.GetMusicTimeLength(music) < defaultBackendMinStreamDuration) {
+                sound = rl.LoadSound(path.toStrz().getOr());
             }
-            soundSetVolume(id, volume);
-            soundSetPitch(id, pitch, true);
-            soundSetCanRepeat(id, canRepeat);
-            soundSetPitchVariance(id, pitchVariance);
-            return Maybe!ResourceId(id);
         }
+
+        if (sound.stream.sampleRate) {
+            if (music.stream.sampleRate) rl.UnloadMusicStream(music);
+            resource.data = sound;
+        } else if (music.stream.sampleRate) {
+            resource.data = music;
+            resource.canSeek = !isModule;
+        } else {
+            return Maybe!ResourceId(Fault.invalid);
+        }
+
+        auto id = _backendState.sounds.append(resource);
+        if (id == GenIndex.invalidIndex) {
+            if (resource.data.isType!(rl.Sound)) rl.UnloadSound(resource.data.as!(rl.Sound)());
+            else rl.UnloadMusicStream(resource.data.as!(rl.Music)());
+            return Maybe!ResourceId(Fault.overflow);
+        }
+        soundSetVolume(id, volume);
+        soundSetPitch(id, pitch, true);
+        soundSetCanRepeat(id, canRepeat);
+        soundSetPitchVariance(id, pitchVariance);
+        return Maybe!ResourceId(id);
     }
+}
+
+bool _hasSoundExtension(IStr path, IStr ext) {
+    if (path.length < ext.length) return false;
+    foreach (i, c; path[$ - ext.length .. $]) {
+        if (toUpper(c) != toUpper(ext[i])) return false;
+    }
+    return true;
 }
 
 void freeAllTextures(bool canSkipFirst) {
@@ -471,7 +508,7 @@ Filter textureFilter(ResourceId id) {
 void textureSetFilter(ResourceId id, Filter value) {
     if (id.value == 0) return;
     auto resource = &_backendState.textures[id];
-    setFilterWithMipmaps(resource.data, value);
+    _setFilterWithMipmaps(resource.data, value);
     resource.filter = value;
 }
 
@@ -484,7 +521,7 @@ Wrap textureWrap(ResourceId id) {
 void textureSetWrap(ResourceId id, Wrap value) {
     if (id.value == 0) return;
     auto resource = &_backendState.textures[id];
-    rl.SetTextureWrap(resource.data, toRl(value));
+    rl.SetTextureWrap(resource.data, _toRl(value));
     resource.wrap = value;
 }
 
@@ -527,7 +564,7 @@ Filter fontFilter(ResourceId id) {
 void fontSetFilter(ResourceId id, Filter value) {
     if (id.value == 0) return;
     auto resource = &_backendState.fonts[id];
-    setFilterWithMipmaps(resource.data.texture, value);
+    _setFilterWithMipmaps(resource.data.texture, value);
     resource.filter = value;
 }
 
@@ -540,7 +577,7 @@ Wrap fontWrap(ResourceId id) {
 void fontSetWrap(ResourceId id, Wrap value) {
     if (id.value == 0) return;
     auto resource = &_backendState.fonts[id];
-    rl.SetTextureWrap(resource.data.texture, toRl(value));
+    rl.SetTextureWrap(resource.data.texture, _toRl(value));
     resource.wrap = value;
 }
 
@@ -617,13 +654,21 @@ float soundVolume(ResourceId id) {
 void soundSetVolume(ResourceId id, float value) {
     version (ParinNoAudio) {} else {
         if (id.value == 0) return;
-        auto resource = &_backendState.sounds[id];
-        resource.volume = value;
-        if (resource.data.isType!(rl.Sound)) {
-            rl.SetSoundVolume(resource.data.as!(rl.Sound)(), value);
-        } else {
-            rl.SetMusicVolume(resource.data.as!(rl.Music)(), value);
-        }
+        _backendState.sounds[id].fadeDuration = 0.0f;
+        _applySoundVolume(id, value);
+    }
+}
+
+void _applySoundVolume(ResourceId id, float value) {
+    auto resource = &_backendState.sounds[id];
+    resource.volume = value;
+    if (resource.data.isType!(rl.Sound)) {
+        rl.SetSoundVolume(resource.data.as!(rl.Sound)(), value);
+    } else {
+        rl.SetMusicVolume(resource.data.as!(rl.Music)(), value);
+    }
+    foreach (ref voice; _backendState.voices) {
+        if (voice.owner == id) rl.SetSoundVolume(voice.data, value);
     }
 }
 
@@ -641,13 +686,22 @@ void soundSetPan(ResourceId id, float value) {
     version (ParinNoAudio) {} else {
         if (id.value == 0) return;
         auto resource = &_backendState.sounds[id];
+        value = min(max(value, 0.0f), 1.0f);
         resource.pan = value;
         if (resource.data.isType!(rl.Sound)) {
-            rl.SetSoundPan(resource.data.as!(rl.Sound)(), value);
+            rl.SetSoundPan(resource.data.as!(rl.Sound)(), _toRlPan(value));
         } else {
-            rl.SetMusicPan(resource.data.as!(rl.Music)(), value);
+            rl.SetMusicPan(resource.data.as!(rl.Music)(), _toRlPan(value));
+        }
+        foreach (ref voice; _backendState.voices) {
+            if (voice.owner == id) rl.SetSoundPan(voice.data, _toRlPan(value));
         }
     }
+}
+
+// NOTE: Raylib has left and right the other way around.
+float _toRlPan(float value) {
+    return 1.0f - value;
 }
 
 float soundPitch(ResourceId id) {
@@ -664,6 +718,7 @@ void soundSetPitch(ResourceId id, float value, bool canUpdatePitchVarianceBase) 
     version (ParinNoAudio) {} else {
         if (id.value == 0) return;
         auto resource = &_backendState.sounds[id];
+        if (!(value > 0.0f)) return;
         resource.pitch = value;
         if (canUpdatePitchVarianceBase) resource.pitchVarianceBase = value;
         if (resource.data.isType!(rl.Sound)) {
@@ -688,7 +743,9 @@ void soundSetPitchVariance(ResourceId id, float value) {
     version (ParinNoAudio) {} else {
         if (id.value == 0) return;
         auto resource = &_backendState.sounds[id];
+        auto wasVaried = resource.pitchVariance != 1.0f;
         resource.pitchVariance = value;
+        if (wasVaried && value == 1.0f) soundSetPitch(id, resource.pitchVarianceBase, false);
     }
 }
 
@@ -755,9 +812,12 @@ float soundTime(ResourceId id) {
         if (id.value == 0) return 0.0f;
         auto resource = &_backendState.sounds[id];
         if (resource.data.isType!(rl.Sound)) {
-            return 0.0f;
+            return resource.time;
         } else {
-            return rl.GetMusicTimePlayed(resource.data.as!(rl.Music)());
+            auto time = rl.GetMusicTimePlayed(resource.data.as!(rl.Music)());
+            auto duration = soundDuration(id);
+            // NOTE: The time of XM files does not reset after a loop.
+            return duration > 0.0f ? time % duration : time;
         }
     }
 }
@@ -769,7 +829,9 @@ float soundDuration(ResourceId id) {
         if (id.value == 0) return 0.0f;
         auto resource = &_backendState.sounds[id];
         if (resource.data.isType!(rl.Sound)) {
-            return 0.0f;
+            auto data = resource.data.as!(rl.Sound)();
+            if (data.stream.sampleRate == 0) return 0.0f;
+            return cast(float) data.frameCount / data.stream.sampleRate;
         } else {
             return rl.GetMusicTimeLength(resource.data.as!(rl.Music)());
         }
@@ -781,14 +843,78 @@ float soundProgress(ResourceId id) {
         return 0.0f;
     } else {
         if (id.value == 0) return 0.0f;
-        return soundTime(id) / soundDuration(id);
+        auto duration = soundDuration(id);
+        if (!(duration > 0.0f)) return 0.0f;
+        return min(max(soundTime(id) / duration, 0.0f), 1.0f);
     }
+}
+
+void seekSound(ResourceId id, float seconds) {
+    version (ParinNoAudio) {} else {
+        if (id.value == 0) return;
+        auto resource = &_backendState.sounds[id];
+        if (!resource.canSeek) return;
+
+        seconds = min(max(seconds, 0.0f), max(soundDuration(id) - 0.01f, 0.0f));
+        auto wasPaused = resource.isPaused;
+        resumeSound(id);
+        // NOTE: Stop first or the old buffered audio will still play.
+        auto data = resource.data.as!(rl.Music)();
+        rl.StopMusicStream(data);
+        rl.SeekMusicStream(data, seconds);
+        if (resource.isActive) rl.PlayMusicStream(data);
+        resource.time = rl.GetMusicTimePlayed(data);
+        if (wasPaused) pauseSound(id);
+    }
+}
+
+void fadeSoundVolume(ResourceId id, float target, float seconds) {
+    version (ParinNoAudio) {} else {
+        if (id.value == 0) return;
+        _cancelSoundFadeOut(id);
+        if (seconds > 0.0f) _startSoundFade(id, target, seconds, false);
+        else soundSetVolume(id, target);
+    }
+}
+
+void fadeSoundOut(ResourceId id, float seconds) {
+    version (ParinNoAudio) {} else {
+        if (id.value == 0) return;
+        auto resource = &_backendState.sounds[id];
+        if (!resource.isActive && !_hasPlayingVoices(id)) return;
+        // NOTE: The target is the volume that will be restored after stopping.
+        auto target = resource.fadeDuration > 0.0f ? resource.fadeTarget : resource.volume;
+        if (seconds > 0.0f) _startSoundFade(id, target, seconds, true);
+        else stopSound(id);
+    }
+}
+
+void _startSoundFade(ResourceId id, float target, float seconds, bool canStopAfterFade) {
+    auto resource = &_backendState.sounds[id];
+    resource.canStopAfterFade = canStopAfterFade;
+    resource.fadeStart = resource.volume;
+    resource.fadeTarget = target;
+    resource.fadeTime = 0.0f;
+    resource.fadeDuration = seconds;
+}
+
+void _cancelSoundFadeOut(ResourceId id) {
+    auto resource = &_backendState.sounds[id];
+    if (resource.fadeDuration <= 0.0f || !resource.canStopAfterFade) return;
+    resource.fadeDuration = 0.0f;
+    _applySoundVolume(id, resource.fadeTarget);
 }
 
 void soundFree(ResourceId id) {
     version (ParinNoAudio) {} else {
         if (id.value == 0) return;
         auto resource = &_backendState.sounds[id];
+        stopSound(id);
+        // NOTE: Voices share the sound data, so they go first.
+        foreach (ref voice; _backendState.voices) {
+            if (voice.owner == id) _freeVoice(voice);
+        }
+        _waitForAudioThread();
         if (resource.data.isType!(rl.Sound)) {
             rl.UnloadSound(resource.data.as!(rl.Sound)());
         } else {
@@ -796,6 +922,44 @@ void soundFree(ResourceId id) {
         }
         _backendState.sounds.remove(id);
     }
+}
+
+void _freeVoice(ref RlVoice voice) {
+    if (voice.owner.value == 0) return;
+    // NOTE: Raylib can't stop a paused sound.
+    rl.ResumeSound(voice.data);
+    rl.StopSound(voice.data);
+    _waitForAudioThread();
+    rl.UnloadSoundAlias(voice.data);
+    voice = RlVoice();
+}
+
+// NOTE: Raylib 5.0 frees parts of a sound while the audio thread might still use them.
+//   So stop the sound and then call this before unloading it. It just locks and unlocks the mixer.
+void _waitForAudioThread() {
+    rl.DetachAudioMixedProcessor(null);
+}
+
+bool _hasPlayingVoices(ResourceId id) {
+    foreach (ref voice; _backendState.voices) {
+        if (voice.owner == id && rl.IsSoundPlaying(voice.data)) return true;
+    }
+    return false;
+}
+
+RlVoice* _findVoice(ResourceId id) {
+    RlVoice* result;
+    foreach (ref voice; _backendState.voices) {
+        auto isBusy = voice.owner.value && (_backendState.sounds[voice.owner].isPaused || rl.IsSoundPlaying(voice.data));
+        if (isBusy) continue;
+        if (voice.owner == id) return &voice;
+        if (result == null) result = &voice;
+    }
+    if (result == null) {
+        result = &_backendState.voices[_backendState.voiceCursor];
+        _backendState.voiceCursor = (_backendState.voiceCursor + 1) % defaultBackendMaxVoiceCount;
+    }
+    return result;
 }
 
 pragma(inline, true)
@@ -814,7 +978,7 @@ void viewportSetFilter(ResourceId id, Filter value) {
     auto resource = &_backendState.viewports[id];
     auto isEmpty = resource.data.texture.id == 0;
     if (isEmpty) return;
-    rl.SetTextureFilter(resource.data.texture, toRl(value));
+    rl.SetTextureFilter(resource.data.texture, _toRl(value));
     resource.filter = value;
 }
 
@@ -829,7 +993,7 @@ void viewportSetWrap(ResourceId id, Wrap value) {
     auto resource = &_backendState.viewports[id];
     auto isEmpty = resource.data.texture.id == 0;
     if (isEmpty) return;
-    rl.SetTextureWrap(resource.data.texture, toRl(value));
+    rl.SetTextureWrap(resource.data.texture, _toRl(value));
     resource.wrap = value;
 }
 
@@ -903,8 +1067,8 @@ void viewportResize(ResourceId id, int newWidth, int newHeight) {
     // NOTE: Could feel weird, but I think it makes sense. It's new data that was never used.
     resource.isFirstUse = true;
     // NOTE: The idea is that the engine will set the filter and wrap mode, but viewport resizing is a special case, so we do it here.
-    rl.SetTextureFilter(resource.data.texture, toRl(resource.filter));
-    rl.SetTextureWrap(resource.data.texture, toRl(resource.wrap));
+    rl.SetTextureFilter(resource.data.texture, _toRl(resource.filter));
+    rl.SetTextureWrap(resource.data.texture, _toRl(resource.wrap));
 }
 
 void viewportFree(ResourceId id) {
@@ -974,7 +1138,7 @@ void setIsFullscreen(bool value) {
     }
 }
 
-void updateIsFullscreen() {
+void _updateIsFullscreen() {
     enum changeDuration = 0.03f;
 
     if (!_backendState.windowIsChanging) return;
@@ -1174,11 +1338,11 @@ float randf() {
 }
 
 Vec2 toCanvasPoint(Vec2 point, ref Camera camera, Vec2 canvasSize) {
-    return rl.GetWorldToScreen2D(point, toRl(camera, canvasSize, Rounding.none));
+    return rl.GetWorldToScreen2D(point, _toRl(camera, canvasSize, Rounding.none));
 }
 
 Vec2 toScenePoint(Vec2 point, ref Camera camera, Vec2 canvasSize) {
-    return rl.GetScreenToWorld2D(point, toRl(camera, canvasSize, Rounding.none));
+    return rl.GetScreenToWorld2D(point, _toRl(camera, canvasSize, Rounding.none));
 }
 
 ulong elapsedTicks() {
@@ -1195,7 +1359,7 @@ void setVsync(bool value) {
     _backendState.vsyncIsChanging = true;
 }
 
-void updateVsync() {
+void _updateVsync() {
     if (!_backendState.vsyncIsChanging) return;
     version (Emscripten) {
         // NOTE: Will not really do something, but anyway. We try.
@@ -1233,10 +1397,10 @@ void pumpEvents() {
         _backendState.mouseBuffer = Vec2(vec.x, vec.y);
     }
     _backendState.elapsedTicks += 1;
-    updateIsFullscreen();
-    updateVsync();
+    _updateIsFullscreen();
+    _updateVsync();
     version (ParinNoAudio) {} else {
-        foreach (id; _backendState.sounds.ids) updateSound(id);
+        foreach (id; _backendState.sounds.ids) _updateSound(id);
     }
     _backendState.surfaceCursor.x = 0;
     _backendState.surfaceCursor.y = 0;
@@ -1245,51 +1409,51 @@ void pumpEvents() {
 }
 
 bool isDown(char key) {
-    return rl.IsKeyDown(key.toRlKey());
+    return rl.IsKeyDown(key._toRlKey());
 }
 
 bool isDown(Keyboard key) {
-    return rl.IsKeyDown(key.toRl());
+    return rl.IsKeyDown(key._toRl());
 }
 
 bool isDown(Mouse key) {
-    return rl.IsMouseButtonDown(key.toRl());
+    return rl.IsMouseButtonDown(key._toRl());
 }
 
 bool isDown(Gamepad key, int id = 0) {
-    return rl.IsGamepadButtonDown(id, key.toRl());
+    return rl.IsGamepadButtonDown(id, key._toRl());
 }
 
 bool isPressed(char key) {
-    return rl.IsKeyPressed(key.toRlKey());
+    return rl.IsKeyPressed(key._toRlKey());
 }
 
 bool isPressed(Keyboard key) {
-    return rl.IsKeyPressed(key.toRl());
+    return rl.IsKeyPressed(key._toRl());
 }
 
 bool isPressed(Mouse key) {
-    return rl.IsMouseButtonPressed(key.toRl());
+    return rl.IsMouseButtonPressed(key._toRl());
 }
 
 bool isPressed(Gamepad key, int id = 0) {
-    return rl.IsGamepadButtonPressed(id, key.toRl());
+    return rl.IsGamepadButtonPressed(id, key._toRl());
 }
 
 bool isReleased(char key) {
-    return rl.IsKeyReleased(key.toRlKey());
+    return rl.IsKeyReleased(key._toRlKey());
 }
 
 bool isReleased(Keyboard key) {
-    return rl.IsKeyReleased(key.toRl());
+    return rl.IsKeyReleased(key._toRl());
 }
 
 bool isReleased(Mouse key) {
-    return rl.IsMouseButtonReleased(key.toRl());
+    return rl.IsMouseButtonReleased(key._toRl());
 }
 
 bool isReleased(Gamepad key, int id = 0) {
-    return rl.IsGamepadButtonReleased(id, key.toRl());
+    return rl.IsGamepadButtonReleased(id, key._toRl());
 }
 
 Vec2 mouse() {
@@ -1314,7 +1478,7 @@ float deltaWheel() {
 }
 
 Keyboard dequeuePressedKey() {
-    return rl.GetKeyPressed().toPr();
+    return rl.GetKeyPressed()._toPr();
 }
 
 dchar dequeuePressedRune() {
@@ -1329,42 +1493,46 @@ void setMasterVolume(float value) {
     rl.SetMasterVolume(value);
 }
 
-void updateSoundPitchVariance(ResourceId id) {
+float _nextPitch(ref RlSound resource) {
+    if (resource.pitchVariance == 1.0f) return resource.pitch;
+    return resource.pitchVarianceBase + (resource.pitchVarianceBase * resource.pitchVariance - resource.pitchVarianceBase) * randf;
+}
+
+void _updateSoundPitchVariance(ResourceId id) {
     version (ParinNoAudio) {} else {
         if (id.value == 0) return;
-        auto resource = &_backendState.sounds[id];
-        if (resource.pitchVariance != 1.0f) {
-            soundSetPitch(
-                id,
-                resource.pitchVarianceBase + (resource.pitchVarianceBase * resource.pitchVariance - resource.pitchVarianceBase) * randf,
-                false,
-            );
-        }
+        soundSetPitch(id, _nextPitch(_backendState.sounds[id]), false);
     }
 }
 
-void activateSound(ResourceId id) {
+void _activateSound(ResourceId id) {
     version (ParinNoAudio) {} else {
         if (id.value == 0) return;
         auto resource = &_backendState.sounds[id];
         resource.isActive = true;
         if (resource.data.isType!(rl.Sound)) {
+            resource.time = 0.0f;
             rl.PlaySound(resource.data.as!(rl.Sound)());
         } else {
+            resource.time = rl.GetMusicTimePlayed(resource.data.as!(rl.Music)());
             rl.PlayMusicStream(resource.data.as!(rl.Music)());
         }
     }
 }
 
-void deactivateSound(ResourceId id) {
+void _deactivateSound(ResourceId id) {
     version (ParinNoAudio) {} else {
         if (id.value == 0) return;
         auto resource = &_backendState.sounds[id];
         resource.isActive = false;
+        resource.time = 0.0f;
         if (resource.data.isType!(rl.Sound)) {
             rl.StopSound(resource.data.as!(rl.Sound)());
         } else {
-            rl.StopMusicStream(resource.data.as!(rl.Music)());
+            auto data = resource.data.as!(rl.Music)();
+            rl.StopMusicStream(data);
+            // NOTE: Stop does not reset the time of a stream that never played.
+            if (resource.canSeek) rl.SeekMusicStream(data, 0.0f);
         }
     }
 }
@@ -1373,10 +1541,37 @@ void playSound(ResourceId id) {
     version (ParinNoAudio) {} else {
         if (id.value == 0) return;
         auto resource = &_backendState.sounds[id];
+        _cancelSoundFadeOut(id);
         if (resource.isActive) return;
         resumeSound(id);
-        updateSoundPitchVariance(id);
-        activateSound(id);
+        _updateSoundPitchVariance(id);
+        _activateSound(id);
+    }
+}
+
+void playSoundOverlapped(ResourceId id) {
+    version (ParinNoAudio) {} else {
+        if (id.value == 0) return;
+        auto resource = &_backendState.sounds[id];
+        // NOTE: Streams can't overlap.
+        if (!resource.data.isType!(rl.Sound)) {
+            playSound(id);
+            return;
+        }
+
+        _cancelSoundFadeOut(id);
+        resumeSound(id);
+        auto voice = _findVoice(id);
+        if (voice.owner != id) {
+            _freeVoice(*voice);
+            voice.data = rl.LoadSoundAlias(resource.data.as!(rl.Sound)());
+            if (voice.data.stream.buffer == null) return;
+            voice.owner = id;
+        }
+        rl.SetSoundVolume(voice.data, resource.volume);
+        rl.SetSoundPan(voice.data, _toRlPan(resource.pan));
+        rl.SetSoundPitch(voice.data, _nextPitch(*resource));
+        rl.PlaySound(voice.data);
     }
 }
 
@@ -1384,9 +1579,14 @@ void stopSound(ResourceId id) {
     version (ParinNoAudio) {} else {
         if (id.value == 0) return;
         auto resource = &_backendState.sounds[id];
-        if (!resource.isActive) return;
+        _cancelSoundFadeOut(id);
+        // NOTE: A stopped stream can still have a time because of seeking.
+        auto canRewind = resource.isActive || soundTime(id) > 0.0f;
         resumeSound(id);
-        deactivateSound(id);
+        if (canRewind) _deactivateSound(id);
+        foreach (ref voice; _backendState.voices) {
+            if (voice.owner == id) rl.StopSound(voice.data);
+        }
     }
 }
 
@@ -1403,11 +1603,15 @@ void pauseSound(ResourceId id) {
         if (id.value == 0) return;
         auto resource = &_backendState.sounds[id];
         if (resource.isPaused) return;
+        if (!resource.isActive && !_hasPlayingVoices(id)) return;
         resource.isPaused = true;
         if (resource.data.isType!(rl.Sound)) {
             rl.PauseSound(resource.data.as!(rl.Sound)());
         } else {
             rl.PauseMusicStream(resource.data.as!(rl.Music)());
+        }
+        foreach (ref voice; _backendState.voices) {
+            if (voice.owner == id) rl.PauseSound(voice.data);
         }
     }
 }
@@ -1423,30 +1627,66 @@ void resumeSound(ResourceId id) {
         } else {
             rl.ResumeMusicStream(resource.data.as!(rl.Music)());
         }
+        foreach (ref voice; _backendState.voices) {
+            if (voice.owner == id) rl.ResumeSound(voice.data);
+        }
     }
 }
 
-void updateSound(ResourceId id) {
+// Returns true if the sound was stopped by the fade.
+bool _updateSoundFade(ResourceId id) {
+    auto resource = &_backendState.sounds[id];
+    resource.fadeTime += rl.GetFrameTime();
+    auto isPlaying = resource.isActive || _hasPlayingVoices(id);
+    if (isPlaying && resource.fadeTime < resource.fadeDuration) {
+        auto end = resource.canStopAfterFade ? 0.0f : resource.fadeTarget;
+        _applySoundVolume(id, resource.fadeStart + (end - resource.fadeStart) * (resource.fadeTime / resource.fadeDuration));
+        return false;
+    }
+    if (resource.canStopAfterFade) {
+        stopSound(id);
+        return true;
+    }
+    resource.fadeDuration = 0.0f;
+    _applySoundVolume(id, resource.fadeTarget);
+    return false;
+}
+
+void _updateSound(ResourceId id) {
     version (ParinNoAudio) {} else {
         if (id.value == 0) return;
         auto resource = &_backendState.sounds[id];
-        if (resource.isPaused || !resource.isActive) return;
+        if (resource.isPaused) return;
+        if (resource.fadeDuration > 0.0f && _updateSoundFade(id)) return;
+        if (!resource.isActive) return;
+
         if (resource.data.isType!(rl.Sound)) {
-            if (rl.IsSoundPlaying(resource.data.as!(rl.Sound)())) return;
+            if (rl.IsSoundPlaying(resource.data.as!(rl.Sound)())) {
+                resource.time = min(resource.time + rl.GetFrameTime() * resource.pitch, soundDuration(id));
+                return;
+            }
             resource.isActive = false;
+            resource.time = 0.0f;
             if (resource.canRepeat) playSound(id);
         } else {
-            auto isPlayingInternally = rl.IsMusicStreamPlaying(resource.data.as!(rl.Music)());
-            auto hasLoopedInternally = soundDuration(id) - soundTime(id) < 0.1f;
-            if (hasLoopedInternally) {
-                if (resource.canRepeat) {
-                    updateSoundPitchVariance(id);
-                } else {
+            auto data = resource.data.as!(rl.Music)();
+            auto duration = soundDuration(id);
+            auto time = rl.GetMusicTimePlayed(data);
+            // NOTE: Raylib always loops streams, so we check the time to know when that happens.
+            //   Small jumps back are normal, and XM files only go forward.
+            auto hasLooped = duration > 0.0f && (
+                resource.time - time > duration * 0.5f ||
+                cast(int) (time / duration) > cast(int) (resource.time / duration)
+            );
+            resource.time = time;
+            if (hasLooped) {
+                if (!resource.canRepeat) {
                     stopSound(id);
-                    isPlayingInternally = false;
+                    return;
                 }
+                _updateSoundPitchVariance(id);
             }
-            if (isPlayingInternally) rl.UpdateMusicStream(resource.data.as!(rl.Music)());
+            if (rl.IsMusicStreamPlaying(data)) rl.UpdateMusicStream(data);
         }
     }
 }
@@ -1462,7 +1702,7 @@ void endDrawing() {
 
 void beginCamera(ref Camera camera, Vec2 canvasSize, Rounding type) {
     camera.isAttached = true;
-    rl.BeginMode2D(toRl(camera, canvasSize, type));
+    rl.BeginMode2D(_toRl(camera, canvasSize, type));
 }
 
 void endCamera(ref Camera camera) {
@@ -1490,7 +1730,7 @@ void endViewport(ResourceId id) {
 }
 
 void beginBlend(Blend blend) {
-    rl.BeginBlendMode(toRl(blend));
+    rl.BeginBlendMode(_toRl(blend));
 }
 
 void endBlend() {
@@ -1694,8 +1934,8 @@ RlTexture _loadSurfaceTexture(int width, int height) {
 }
 
 void _setSurfaceTextureSettings(ref RlTexture texture, Filter filter, Wrap wrap) {
-    rl.SetTextureFilter(texture.data, toRl(filter));
-    rl.SetTextureWrap(texture.data, toRl(wrap));
+    rl.SetTextureFilter(texture.data, _toRl(filter));
+    rl.SetTextureWrap(texture.data, _toRl(wrap));
     texture.filter = filter;
     texture.wrap = wrap;
 }
@@ -1730,7 +1970,7 @@ void drawRune(ResourceId id, int rune, Vec2 position, Rgba color) {
 }
 
 pragma(inline, true) {
-    rl.Camera2D toRl(Camera from, Vec2 canvasSize, Rounding type) {
+    rl.Camera2D _toRl(Camera from, Vec2 canvasSize, Rounding type) {
         return rl.Camera2D(
             Rect(canvasSize).origin(from.isCentered ? Hook.center : Hook.topLeft).applyRounding(type),
             from.sum.applyRounding(type),
@@ -1739,9 +1979,9 @@ pragma(inline, true) {
         );
     }
 
-    // NOTE: Trilinear filtering needs mipmaps, so it is only used by `setFilterWithMipmaps`.
+    // NOTE: Trilinear filtering needs mipmaps, so it is only used by `_setFilterWithMipmaps`.
     //   Things that change every frame, like viewports and surfaces, use bilinear filtering instead.
-    RlFilter toRl(Filter from) {
+    RlFilter _toRl(Filter from) {
         with (Filter) final switch (from) {
             case nearest: return rl.TEXTURE_FILTER_POINT;
             case linear: return rl.TEXTURE_FILTER_BILINEAR;
@@ -1749,14 +1989,14 @@ pragma(inline, true) {
         }
     }
 
-    RlWrap toRl(Wrap from) {
+    RlWrap _toRl(Wrap from) {
         with (Wrap) final switch (from) {
             case clamp: return rl.TEXTURE_WRAP_CLAMP;
             case repeat: return rl.TEXTURE_WRAP_REPEAT;
         }
     }
 
-    RlBlend toRl(Blend from) {
+    RlBlend _toRl(Blend from) {
         with (Blend) final switch (from) {
             case alpha: return rl.BLEND_CUSTOM_SEPARATE;
             case additive: return rl.BLEND_ADDITIVE;
@@ -1766,11 +2006,11 @@ pragma(inline, true) {
         }
     }
 
-    RlKey toRlKey(char from) {
+    RlKey _toRlKey(char from) {
         return toUpper(from);
     }
 
-    RlKey toRl(Keyboard from) {
+    RlKey _toRl(Keyboard from) {
         with (Keyboard) final switch (from) {
             case none: return rl.KEY_NULL;
             case apostrophe: return rl.KEY_APOSTROPHE;
@@ -1874,7 +2114,7 @@ pragma(inline, true) {
         }
     }
 
-    Keyboard toPr(RlKey from) {
+    Keyboard _toPr(RlKey from) {
         with (Keyboard) switch (from) {
             case rl.KEY_NULL: return none;
             case rl.KEY_APOSTROPHE: return apostrophe;
@@ -1979,7 +2219,7 @@ pragma(inline, true) {
         }
     }
 
-    RlKey toRl(Mouse from) {
+    RlKey _toRl(Mouse from) {
         with (Mouse) final switch (from) {
             case none: return rl.MOUSE_BUTTON_LEFT; // NOTE: This is funny, but works.
             case left: return rl.MOUSE_BUTTON_LEFT;
@@ -1988,7 +2228,7 @@ pragma(inline, true) {
         }
     }
 
-    RlKey toRl(Gamepad from) {
+    RlKey _toRl(Gamepad from) {
         with (Gamepad) final switch (from) {
             case none: return rl.GAMEPAD_BUTTON_UNKNOWN;
             case left: return rl.GAMEPAD_BUTTON_LEFT_FACE_LEFT;
@@ -2011,9 +2251,9 @@ pragma(inline, true) {
         }
     }
 
-    void setFilterWithMipmaps(ref rl.Texture2D texture, Filter value) {
+    void _setFilterWithMipmaps(ref rl.Texture2D texture, Filter value) {
         if (value == Filter.trilinear && texture.mipmaps <= 1) rl.GenTextureMipmaps(&texture);
         auto hasMipmaps = texture.mipmaps > 1;
-        rl.SetTextureFilter(texture, value == Filter.trilinear && hasMipmaps ? rl.TEXTURE_FILTER_TRILINEAR : toRl(value));
+        rl.SetTextureFilter(texture, value == Filter.trilinear && hasMipmaps ? rl.TEXTURE_FILTER_TRILINEAR : _toRl(value));
     }
 }

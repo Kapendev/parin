@@ -91,7 +91,7 @@ Maybe!ResourceId loadViewport(int width, int height, Rgba color, Blend blend) {
     return Maybe!ResourceId();
 }
 
-Maybe!ResourceId loadSound(IStr path, float volume, float pitch, bool canRepeat, float pitchVariance = 1.0f) {
+Maybe!ResourceId loadSound(IStr path, float volume = 1.0f, float pitch = 1.0f, bool canRepeat = false, float pitchVariance = 1.0f, bool isFullyLoaded = false) {
     return Maybe!ResourceId();
 }
 
@@ -335,7 +335,7 @@ bool isFullscreen() {
 
 void setIsFullscreen(bool value) {}
 
-void updateIsFullscreen() {}
+void _updateIsFullscreen() {}
 
 bool isWindowCloseButtonPressed() {
     return false;
@@ -413,7 +413,7 @@ bool vsync() {
 
 void setVsync(bool value) {}
 
-void updateVsync() {}
+void _updateVsync() {}
 
 bool isCursorVisible() {
     return false;
@@ -497,13 +497,21 @@ float masterVolume() {
 
 void setMasterVolume(float value) {}
 
-void updateSoundPitchVariance(ResourceId id) {}
+void _updateSoundPitchVariance(ResourceId id) {}
 
-void activateSound(ResourceId id) {}
+void _activateSound(ResourceId id) {}
 
-void deactivateSound(ResourceId id) {}
+void _deactivateSound(ResourceId id) {}
 
 void playSound(ResourceId id) {}
+
+void playSoundOverlapped(ResourceId id) {}
+
+void seekSound(ResourceId id, float seconds) {}
+
+void fadeSoundVolume(ResourceId id, float target, float seconds) {}
+
+void fadeSoundOut(ResourceId id, float seconds) {}
 
 void stopSound(ResourceId id) {}
 
@@ -513,7 +521,7 @@ void pauseSound(ResourceId id) {}
 
 void resumeSound(ResourceId id) {}
 
-void updateSound(ResourceId id) {}
+void _updateSound(ResourceId id) {}
 
 void beginDrawing() {}
 

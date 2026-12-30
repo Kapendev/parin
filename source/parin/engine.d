@@ -361,7 +361,7 @@ struct SoundId {
         return bk.soundPan(data);
     }
 
-    /// Sets the pan. The default value is 0.5 (center).
+    /// Sets the pan. The default value is 0.5 (center). A value of 0.0 is left and 1.0 is right.
     void setPan(float value) {
         bk.soundSetPan(data, value);
     }
@@ -372,7 +372,7 @@ struct SoundId {
     }
 
     /// Sets the pitch. The default value is 1.0 (base level).
-    void setPitch(float value, bool canUpdatePitchVarianceBase = false) {
+    void setPitch(float value, bool canUpdatePitchVarianceBase = true) {
         bk.soundSetPitch(data, value, canUpdatePitchVarianceBase);
     }
 
@@ -1031,11 +1031,12 @@ FontId loadFont(TextureId texture, int tileWidth, int tileHeight, IStr file = __
 }
 
 /// Loads a sound file (WAV, OGG, MP3) with default playback settings.
+/// Set `isFullyLoaded` to load the whole sound into memory, like for sound effects. Short sounds always are.
 /// Uses the assets path unless the input starts with `/` or `\`, or `isUsingAssetsPath` is false.
 /// Path separators are normalized to the platform's native format.
-SoundId loadSound(IStr path, float volume, float pitch, bool canRepeat, float pitchVariance = 1.0f, IStr file = __FILE__, Sz line = __LINE__) {
+SoundId loadSound(IStr path, float volume = 1.0f, float pitch = 1.0f, bool canRepeat = false, float pitchVariance = 1.0f, bool isFullyLoaded = false, IStr file = __FILE__, Sz line = __LINE__) {
     auto trap = Fault.none;
-    auto data = bk.loadSound(toAssetsPath(path), volume, pitch, canRepeat, pitchVariance).get(trap);
+    auto data = bk.loadSound(toAssetsPath(path), volume, pitch, canRepeat, pitchVariance, isFullyLoaded).get(trap);
     if (didLoadOrSaveSucceed(trap, fmt(defaultEngineLoadErrorMessage, file, line, "sound", path))) {
         return SoundId(data);
     }
@@ -2528,6 +2529,12 @@ void playSound(SoundId sound) {
     bk.playSound(sound.data);
 }
 
+/// Plays the given sound without cutting off the previous play.
+/// The sound has to be fully loaded into memory (see `loadSound`).
+void playSoundOverlapped(SoundId sound) {
+    bk.playSoundOverlapped(sound.data);
+}
+
 /// Stops playback of the given sound.
 void stopSound(SoundId sound) {
     bk.stopSound(sound.data);
@@ -2546,6 +2553,21 @@ void pauseSound(SoundId sound) {
 /// Resumes playback of the given sound if it was paused.
 void resumeSound(SoundId sound) {
     bk.resumeSound(sound.data);
+}
+
+/// Moves the sound to the given time in seconds. Does not work with fully loaded sounds.
+void seekSound(SoundId sound, float seconds) {
+    bk.seekSound(sound.data, seconds);
+}
+
+/// Changes the volume of the given sound over time.
+void fadeSoundVolume(SoundId sound, float target, float seconds) {
+    bk.fadeSoundVolume(sound.data, target, seconds);
+}
+
+/// Fades out and stops the given sound. The volume is restored after that.
+void fadeSoundOut(SoundId sound, float seconds) {
+    bk.fadeSoundOut(sound.data, seconds);
 }
 
 /// Toggles whether the sound is playing or stopped.
