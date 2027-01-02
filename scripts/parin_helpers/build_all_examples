@@ -1,10 +1,25 @@
 #!/bin/env sh
 
-## For testing if examples compile.
+## For testing if examples compile, including under BetterC and WASM.
 
 set -xe
 
-ls examples/basics/*.d | xargs -I xx dmd -o- -i -of=.temp -I=source -J=source/parin -L=-lraylib -L=-Lpackages/setup/source/vendor/linux_x86_64 xx
-ls examples/games/*.d | xargs -I xx dmd -o- -i -of=.temp -I=source -J=source/parin -L=-lraylib -L=-Lpackages/setup/source/vendor/linux_x86_64 xx
+dc=ldc2
+[ ! $(command -v $dc) ] && dc=dmd
 
-dmd -o- -i -of=.temp -I=source -J=source/parin -L=-lraylib -L=-Lpackages/setup/source/vendor/linux_x86_64 examples/integrations/microui.d
+# Example test.
+example_args='-o- -betterC -i -of=.temp -I=source -J=source/parin -L=-lraylib -L=-Lpackages/setup/source/vendor/linux_x86_64'
+ls examples/basics/*.d | xargs -I xx $dc $example_args xx
+ls examples/games/*.d | xargs -I xx $dc $example_args xx
+$dc $example_args examples/integrations/microui.d
+
+# WASM test.
+if [ $dc = ldc2 ]; then
+    wasm_args='-betterC -i --mtriple=wasm32-wasip1 --d-version=WASI_EMULATED_MMAN --d-version=WASI_EMULATED_SIGNAL --d-version=ParinBackendWeb'
+    cp packages/web/source/wasip1libc wasip1libc.d
+    $dc $wasm_args -c wasip1libc.d
+    $dc $wasm_args wasip1libc.o examples/integrations/microui.d --of=.temp -I=source -J=source/parin -L-z -Lstack-size=1048576 -link-internally
+fi
+
+# Clean your room.
+rm -f *.o .temp wasip1libc.d

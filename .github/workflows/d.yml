@@ -15,12 +15,13 @@ jobs:
     steps:
     - uses: actions/checkout@v4
     - uses: dlang-community/setup-dlang@4c99aa991ce7d19dd3064de0a4f2f6b2f152e2d7
+      with:
+        compiler: ldc
     - name: Test
       run: |
         dub run :setup -- vendor
         dub test --verbose
         ./scripts/parin_helpers/build_all_examples
-        ./scripts/parin_helpers/build_one_betterc
   test-windows:
     runs-on: windows-latest
     steps:

@@ -20,6 +20,7 @@ Its main ideas are:
 - **Flexible abstraction**: Garbage collection is available for convenience, with the option to drop to manual management or avoid it entirely.
 - **Modular foundation**: Most of Parin is built on [Joka](https://github.com/Kapendev/joka), a portable utility library that can be used on its own (see this [raylib example](https://kapendev.itch.io/k-merge-with-me)).
 - **Batteries included**: Sensible defaults for common needs ([animation helpers](examples/basics/_012_sprite.d), [path finding](examples/basics/_028_path_finding.d), [screen shake](examples/basics/_029_camera_shake.d), etc.).
+- **Fast compiles**: About 0.6 s with DMD on a Ryzen 3 2200G.
 
 Basic code example:
 
@@ -59,7 +60,7 @@ dub run
 Available starting templates:
 
 ```sh
-dub init -t parin -- basic  # Minimal ready/update/finish app
+dub init -t parin -- basic  # Minimal ready/update/finish game
 dub init -t parin -- entity # Union-based entity template
 ```
 
@@ -203,6 +204,11 @@ Open a PR and add the file there.
 - [Runani](https://kapendev.itch.io/runani)
 - [A Short Metamorphosis](https://kapendev.itch.io/a-short-metamorphosis)
 
+### Can I use Parin for HD games?
+
+Yes. Use `Filter.linear` for smooth textures, or `Filter.trilinear` if they are often drawn much smaller than their real size.
+See the [mipmaps](examples/basics/_030_mipmaps.d) example.
+
 ### Does Parin have a scene or entity system?
 
 No. However, there are examples of how to build them using the `Union` type in the examples folder:
@@ -285,10 +291,18 @@ Yes. Be sure to check the associated [README](assets/README.md) for any licensin
 ### Is Parin a raylib wrapper?
 
 No. Raylib is one of its backends.
-There is also a custom web backend.
+There is also a custom web backend (WebGL2, WASI p1, no external dependencies).
 Contributions are welcome.
 
-### Can I use Parin for HD games?
+### Why WebGL2 and not WebGPU?
 
-Yes. Use `Filter.linear` for smooth textures, or `Filter.trilinear` if they are often drawn much smaller than their real size.
-See the [mipmaps](examples/basics/_030_mipmaps.d) example.
+Because WebGL2 works almost everywhere while WebGPU doesn't.
+
+### Why WASI p1 and not the latest WASI?
+
+Because WASI p1 is the only API that works out of the box.
+The latest versions requeire a different code setup, working with WIT files, and a special CLI tool (see [WebAssembly Component Model](https://component-model.bytecodealliance.org/)).
+All this complexity might make sense for some projects, but not for this one.
+
+The WASI version also doesn't matter because WebAssembly by itself if a DIY platform.
+A web browser, for example, does not provide a WASI. Parin has it's own custom WASI layer on top of the browser.
