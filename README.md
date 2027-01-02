@@ -305,4 +305,4 @@ The latest versions requeire a different code setup, working with WIT files, and
 All this complexity might make sense for some projects, but not for this one.
 
 The WASI version also doesn't matter because WebAssembly by itself if a DIY platform.
-A web browser, for example, does not provide a WASI. Parin has it's own custom WASI layer on top of the browser.
+A web browser, for example, does not provide a WASI. Parin has its own custom WASI layer on top of the browser.
